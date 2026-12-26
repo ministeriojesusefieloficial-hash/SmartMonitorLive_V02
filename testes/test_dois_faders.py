@@ -13,3 +13,10 @@ class DoisFaders(unittest.TestCase):
         out=np.frombuffer(s.process(raw),dtype="<i2")
         self.assertTrue((out==1000).all())
         self.assertEqual(Slot(**s.data()).vol_b,25)
+
+class SoMaster(unittest.TestCase):
+    def test_sem_divisao(self):
+        s=Slot("A",route=4,split=False); s.update(volume=100,vol_a=0)
+        raw=np.tile(np.array([1000,3000],dtype="<i2"),96).tobytes()
+        s.process(raw)
+        self.assertTrue((np.frombuffer(s.process(raw),dtype="<i2")==2000).all())

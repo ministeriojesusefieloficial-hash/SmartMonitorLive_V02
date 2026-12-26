@@ -38,7 +38,9 @@ class App:
         ttk.Label(top,text="Buffer (amostras)").grid(row=0,column=2)
         self.buf=ttk.Combobox(top,state="readonly",values=[0,64,96,128,192,256,512],width=10);self.buf.set("96");self.buf.grid(row=1,column=2,padx=8)
         self.excl=tk.BooleanVar(value=False);ttk.Checkbutton(top,text="WASAPI exclusivo",variable=self.excl).grid(row=1,column=3)
-        self.mono=tk.BooleanVar(value=False);ttk.Checkbutton(top,text="Mono",variable=self.mono).grid(row=1,column=4)
+        self.mono=tk.BooleanVar(value=False);ttk.Checkbutton(top,text="Mono",variable=self.mono,command=self.layout).grid(row=1,column=4)
+        self.split=tk.BooleanVar(value=True);ttk.Checkbutton(top,text="Separar canais 1/2",variable=self.split,command=self.layout).grid(row=1,column=5,padx=6)
+        self.dev.bind("<<ComboboxSelected>>",lambda e:self.layout())
         top.columnconfigure(0,weight=1)
         row=ttk.Frame(f);row.pack(fill="x",pady=5)
         self.start_btn=ttk.Button(row,text="Iniciar transmissão",command=lambda:self.start(False));self.start_btn.pack(side="left")
@@ -67,7 +69,20 @@ class App:
         if self.hub:messagebox.showinfo("Cena","Pare a sessão antes de carregar outra cena.");return
         if self.scene.get() not in self.scenes:messagebox.showinfo("Cena","Salve a cena com o novo nome primeiro.");return
         self.slots=new_slots(self.scenes[self.scene.get()]);self.draw_channels()
+    def channels(self):
+        if self.mono.get():return 1
+        try:return min(2,sd.query_devices(self.devices[self.dev.get()])["max_input_channels"])
+        except Exception:return 1
+    def layout(self):
+        if not self.hub:self.draw_channels()
+    def sync_faders(self):
+        for sc,slot,key in self.faders:
+            if sc.get()!=getattr(slot,key):sc.set(getattr(slot,key))
+        self.after_id=self.faders[0][0].after(500,self.sync_faders) if self.faders else None
     def draw_channels(self):
+        if getattr(self,"after_id",None):self.faders[0][0].after_cancel(self.after_id);self.after_id=None
+        self.faders=[]
+        split=self.split.get() and self.channels()==2
         for w in self.mixer.winfo_children():w.destroy()
         self.widgets=[]
         for i,s in enumerate(self.slots):
@@ -77,12 +92,14 @@ class App:
             name.trace_add("write",lambda *_,slot=s,var=name:slot.update(name=var.get()))
             pair=tk.Button(card,text="○ Desconectado",bg="#34465b",fg="#e8eff8",activebackground="#416078",relief="flat",command=lambda slot=s:self.pair(slot));pair.pack(fill="x",pady=3)
             route=ttk.Combobox(card,state="readonly",values=ROUTES,width=13);route.set(ROUTES[s.route]);route.pack(fill="x",pady=5);route.bind("<<ComboboxSelected>>",lambda e,slot=s,r=route:slot.update(route=ROUTES.index(r.get())))
-            for key,txt in (("vol_a","Instrumentos"),("vol_b","Vozes")):
-                sc=tk.Scale(card,from_=0,to=100,orient="horizontal",label=txt,bg="#1b2836",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,command=lambda v,slot=s,k=key:slot.update(**{k:int(v)}));sc.set(getattr(s,key));sc.pack(fill="x")
+            s.split=split
+            for key,txt in (("vol_a","Instrumentos"),("vol_b","Vozes")) if split else ():
+                sc=tk.Scale(card,from_=0,to=100,orient="horizontal",label=txt,bg="#1b2836",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,command=lambda v,slot=s,k=key:slot.update(**{k:int(v)}));sc.set(getattr(s,key));sc.pack(fill="x");self.faders.append((sc,s,key))
+                if len(self.faders)==1:self.after_id=sc.after(500,self.sync_faders)
             center=tk.Frame(card,bg="#1b2836");center.pack(fill="both",expand=True,pady=6)
             meter=tk.Canvas(center,bg="#101823",width=13,height=130,highlightthickness=0);meter.pack(side="left",fill="y",expand=True,padx=5)
             slider=tk.Scale(center,from_=100,to=0,orient="vertical",length=130,showvalue=False,bg="#1b2836",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,sliderlength=22,command=lambda v,slot=s:slot.update(volume=int(v)));slider.set(s.volume);slider.pack(side="left",fill="y",expand=True)
-            pct=tk.Label(card,text=f"{s.volume}%",bg="#1b2836",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack()
+            pct=tk.Label(card,text=f"{s.volume}%",bg="#1b2836",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack();tk.Label(card,text="MASTER",bg="#1b2836",fg="#a4b3c8").pack()
             btn=tk.Button(card,text="MUDO",bg="#913e4b" if s.mute else "#34465b",fg="white",relief="flat");btn.configure(command=lambda slot=s,b=btn:(slot.update(mute=not slot.mute),b.configure(bg="#913e4b" if slot.mute else "#34465b")));btn.pack(fill="x",pady=3)
             ttk.Button(card,text="EQ • 5 bandas",command=lambda slot=s:self.equalizer(slot)).pack(fill="x",pady=3)
             status=tk.Label(card,text="Sem medição",bg="#1b2836",fg="#a4b3c8",font=("Segoe UI",9),wraplength=148,justify="center");status.pack(pady=5)
@@ -132,16 +149,19 @@ class App:
                     self.devices[label]=i
             self.dev["values"]=list(self.devices)
             if self.devices: self.dev.current(0)
+            self.layout()
         except Exception as e: messagebox.showerror("Áudio",str(e))
     def start(self,demo):
         if self.hub:return
         try:
+            split=demo or (self.split.get() and self.channels()==2)
+            for s in self.slots:s.split=split
             self.hub=Hub(slots=self.slots); self.hub.start()
             if demo:
                 self.tone_stop=threading.Event()
                 threading.Thread(target=self.demo,args=(self.tone_stop,self.hub),daemon=True).start()
             else:
-                idx=self.devices[self.dev.get()]; ch=1 if self.mono.get() else 2
+                idx=self.devices[self.dev.get()]; ch=self.channels()
                 d=sd.query_devices(idx); api=sd.query_hostapis(d["hostapi"])["name"]
                 if d["max_input_channels"]<ch: raise ValueError("A entrada não tem dois canais; use modo mono.")
                 extras=sd.WasapiSettings(exclusive=True) if self.excl.get() and "WASAPI" in api else None

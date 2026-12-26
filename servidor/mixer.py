@@ -25,6 +25,7 @@ class Slot:
     volume:int=50
     vol_a:int=80
     vol_b:int=80
+    split:bool=True
     mute:bool=False
     eq:list=field(default_factory=lambda:[0]*5)
     token:str=field(default_factory=lambda:secrets.token_urlsafe(18))
@@ -55,7 +56,7 @@ class Slot:
             x=np.frombuffer(raw,dtype="<i2").astype(np.float64).reshape(-1,2)
             if self.route==0:x[:,1]=x[:,0]
             elif self.route==1:x[:,0]=x[:,1]
-            elif self.route==3:x[:,:]=x.mean(axis=1,keepdims=True)
+            elif self.route==3 or (self.route==4 and not self.split):x[:,:]=x.mean(axis=1,keepdims=True)
             elif self.route==4:
                 # Entrada 1 = instrumentos, 2 = vozes; soma em mono, com rampa.
                 ab=(self.vol_a/100,self.vol_b/100)

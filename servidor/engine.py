@@ -198,7 +198,10 @@ class Hub:
                 try:
                     info=json.loads(msg.data)
                     if info.get("type")=="ping":
-                        await ws.send_json({"type":"pong","at":info["at"]})
+                        extra={"split":slot.split and slot.route==4,"vol_a":slot.vol_a,"vol_b":slot.vol_b} if slot else {}
+                        await ws.send_json({"type":"pong","at":info["at"],**extra})
+                    elif info.get("type")=="mix" and slot:
+                        slot.update(**{k:int(info[k]) for k in ("vol_a","vol_b") if k in info})
                     elif info.get("type")=="stats":
                         p.rtt=max(0,min(10000,float(info["rtt"])))
                         p.queue_ms=max(0,min(1000,float(info["queue"])))

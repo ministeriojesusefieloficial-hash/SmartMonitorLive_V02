@@ -3,3 +3,9 @@
 **Usar:** instrumentos (AUX 1) na entrada 1, vozes (AUX 2) na entrada 2, opção "Mono" desmarcada. Cenas antigas mantêm a fonte salva: troque para "Instr. + Vozes".
 **Não testado:** Windows, ASIO, Q24, interface gráfica, build do EXE/APK, celulares.
 **Proposto:** faders no celular, login com senha, temas dia/noite, tela desligada, Oboe, pacotes de 5 ms.
+
+## V0.3.1
+Fader master sempre visível. Faders 1/2 só com entrada de 2 canais e "Separar canais 1/2" marcado; entrada de 1 canal usa mono automaticamente. Interface não testada no Windows.
+
+## V0.4
+Faders Instrumentos e Vozes no receptor HTML (só com 2 entradas separadas), sincronizados com o PC. O APK ainda não tem esses faders. Não testado em celular nem na tela do Windows.
