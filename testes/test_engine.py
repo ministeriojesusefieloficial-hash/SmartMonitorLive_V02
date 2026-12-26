@@ -5,7 +5,7 @@ from engine import Hub,encode,decode,route_pcm
 from medir_latencia import measure
 from aiohttp import ClientSession,WSServerHandshakeError
 
-PCM=array.array('h',[1000,-500]*96).tobytes()
+PCM=array.array('h',[1000,-500]*240).tobytes()
 def pause_until(fn,timeout=2):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
@@ -14,7 +14,7 @@ def pause_until(fn,timeout=2):
     raise AssertionError("timeout")
 class TestEngine(unittest.TestCase):
     def test_codec_routes(self):
-        self.assertEqual(decode(encode(123,PCM)),(123,96,PCM))
+        self.assertEqual(decode(encode(123,PCM)),(123,240,PCM))
         for route,expected in [(0,[1000,1000]),(1,[-500,-500]),(2,[1000,-500]),(3,[250,250])]:
             v=array.array('h');v.frombytes(route_pcm(PCM,route))
             self.assertEqual(list(v[:2]),expected)
@@ -28,11 +28,11 @@ class TestEngine(unittest.TestCase):
             for sock in sockets[:2]:self.assertEqual(sock.recvfrom(100)[0],b"OK")
             pause_until(lambda:len(h.snapshot())==2)
             for k,n,*_ in h.snapshot():h.set_route(k,0 if n=="Alice" else 1)
-            # 64 + 32 frames: sender must assemble exactly 96 frames.
+            # blocos parciais: o envio monta exatamente 240 frames.
             h.submit(PCM[:256]);h.submit(PCM[256:])
             for sock,route in zip(sockets[:2],[0,1]):
                 seq,frames,data=decode(sock.recvfrom(1024)[0])
-                self.assertEqual(frames,96);self.assertEqual(seq,0);self.assertEqual(data,route_pcm(PCM,route))
+                self.assertEqual(frames,240);self.assertEqual(seq,0);self.assertEqual(data,route_pcm(PCM,route))
             with self.assertRaises(socket.timeout):sockets[2].recvfrom(1024)
         finally:
             for s in sockets:s.close()

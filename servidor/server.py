@@ -1,11 +1,22 @@
 import os
 os.environ.setdefault("SD_ENABLE_ASIO","1")
+import numpy as np
 import tkinter as tk
-from tkinter import ttk,messagebox
+from tkinter import ttk,messagebox,simpledialog
 import socket, threading, time, math, array
 import sounddevice as sd
+from fader import Fader
 from engine import Hub,RATE,ROUTES
-from mixer import new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,FREQ
+from mixer import new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,load_users,set_user,FREQ
+
+def high_priority():
+    """Windows: prioridade alta para reduzir falhas quando o PC está ocupado."""
+    try:
+        import ctypes
+        k=ctypes.windll.kernel32; k.GetCurrentProcess.restype=ctypes.c_void_p
+        k.SetPriorityClass.argtypes=[ctypes.c_void_p,ctypes.c_uint32]; k.SetPriorityClass(k.GetCurrentProcess(),0x80)
+    except Exception: pass
+high_priority()
 
 def ip_addresses():
     ips=set()
@@ -19,7 +30,7 @@ def ip_addresses():
 
 class App:
     def __init__(self,root):
-        self.root=root; self.root.title("SmartMonitor Live 0.3 | Mixer Digital"); self.root.geometry("1150x850");self.root.minsize(860,650)
+        self.root=root; self.root.title("SmartMonitor Live 0.3 | Mixer Digital"); self.root.geometry("1150x900");self.root.minsize(860,650)
         self.hub=None; self.stream=None; self.tone_stop=None; self.devices={}
         self.scenes=load_scenes(); self.scene=tk.StringVar(value=next(iter(self.scenes))); self.slots=apply_pairing(new_slots(self.scenes[self.scene.get()]));self.widgets=[]
         self.root.configure(bg="#101823")
@@ -36,7 +47,9 @@ class App:
         self.dev=ttk.Combobox(top,state="readonly",width=53);self.dev.grid(row=1,column=0,padx=(0,6),sticky="ew")
         ttk.Button(top,text="Atualizar",command=self.refresh).grid(row=1,column=1)
         ttk.Label(top,text="Buffer (amostras)").grid(row=0,column=2)
-        self.buf=ttk.Combobox(top,state="readonly",values=[0,64,96,128,192,256,512],width=10);self.buf.set("96");self.buf.grid(row=1,column=2,padx=8)
+        self.buf=ttk.Combobox(top,state="readonly",values=[0,64,96,128,192,256,512],width=10);self.buf.set("256");self.buf.grid(row=1,column=2,padx=8)
+        self.gain=1.0
+        gs=tk.Scale(top,from_=0,to=18,orient="horizontal",label="Ganho de entrada (dB) • use só se o sinal estiver baixo",command=lambda v:setattr(self,"gain",10**(float(v)/20)));gs.grid(row=2,column=0,sticky="ew")
         self.excl=tk.BooleanVar(value=False);ttk.Checkbutton(top,text="WASAPI exclusivo",variable=self.excl).grid(row=1,column=3)
         self.mono=tk.BooleanVar(value=False);ttk.Checkbutton(top,text="Mono",variable=self.mono,command=self.layout).grid(row=1,column=4)
         self.split=tk.BooleanVar(value=True);ttk.Checkbutton(top,text="Separar canais 1/2",variable=self.split,command=self.layout).grid(row=1,column=5,padx=6)
@@ -93,17 +106,27 @@ class App:
             pair=tk.Button(card,text="○ Desconectado",bg="#34465b",fg="#e8eff8",activebackground="#416078",relief="flat",command=lambda slot=s:self.pair(slot));pair.pack(fill="x",pady=3)
             route=ttk.Combobox(card,state="readonly",values=ROUTES,width=13);route.set(ROUTES[s.route]);route.pack(fill="x",pady=5);route.bind("<<ComboboxSelected>>",lambda e,slot=s,r=route:slot.update(route=ROUTES.index(r.get())))
             s.split=split
-            for key,txt in (("vol_a","Instrumentos"),("vol_b","Vozes")) if split else ():
-                sc=tk.Scale(card,from_=0,to=100,orient="horizontal",label=txt,bg="#1b2836",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,command=lambda v,slot=s,k=key:slot.update(**{k:int(v)}));sc.set(getattr(s,key));sc.pack(fill="x");self.faders.append((sc,s,key))
-                if len(self.faders)==1:self.after_id=sc.after(500,self.sync_faders)
             center=tk.Frame(card,bg="#1b2836");center.pack(fill="both",expand=True,pady=6)
-            meter=tk.Canvas(center,bg="#101823",width=13,height=130,highlightthickness=0);meter.pack(side="left",fill="y",expand=True,padx=5)
-            slider=tk.Scale(center,from_=100,to=0,orient="vertical",length=130,showvalue=False,bg="#1b2836",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,sliderlength=22,command=lambda v,slot=s:slot.update(volume=int(v)));slider.set(s.volume);slider.pack(side="left",fill="y",expand=True)
-            pct=tk.Label(card,text=f"{s.volume}%",bg="#1b2836",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack();tk.Label(card,text="MASTER",bg="#1b2836",fg="#a4b3c8").pack()
+            meter=tk.Canvas(center,bg="#101823",width=10,height=200,highlightthickness=0);meter.pack(side="left",fill="y",padx=(0,3))
+            for key,txt,cor in (("vol_a","INST","#ffb65c"),("vol_b","VOZ","#c48cff")) if split else ():
+                sc=Fader(center,getattr(s,key),txt,cor,command=lambda v,slot=s,k=key:slot.update(**{k:v}));sc.pack(side="left",fill="y",expand=True);self.faders.append((sc,s,key))
+                if len(self.faders)==1:self.after_id=sc.after(500,self.sync_faders)
+            Fader(center,s.volume,"MASTER",command=lambda v,slot=s:slot.update(volume=v)).pack(side="left",fill="y",expand=True)
+            pct=tk.Label(card,text=f"{s.volume}%",bg="#1b2836",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack()
             btn=tk.Button(card,text="MUDO",bg="#913e4b" if s.mute else "#34465b",fg="white",relief="flat");btn.configure(command=lambda slot=s,b=btn:(slot.update(mute=not slot.mute),b.configure(bg="#913e4b" if slot.mute else "#34465b")));btn.pack(fill="x",pady=3)
             ttk.Button(card,text="EQ • 5 bandas",command=lambda slot=s:self.equalizer(slot)).pack(fill="x",pady=3)
+            ttk.Button(card,text="Login: "+load_users()[str(i)][0],command=lambda n=i:self.edit_user(n)).pack(fill="x",pady=3)
             status=tk.Label(card,text="Sem medição",bg="#1b2836",fg="#a4b3c8",font=("Segoe UI",9),wraplength=148,justify="center");status.pack(pady=5)
             self.widgets.append((s,pair,meter,pct,status))
+    def edit_user(self,i):
+        user=simpledialog.askstring("Login do canal","Usuário:",initialvalue=load_users()[str(i)][0],parent=self.root)
+        if user is None:return
+        pw=simpledialog.askstring("Login do canal","Nova senha (mínimo 4):",show="*",parent=self.root)
+        if pw is None:return
+        try:set_user(i,user,pw)
+        except ValueError as ex:messagebox.showerror("Login",str(ex));return
+        if self.hub:self.hub.kick(self.slots[i])
+        apply_pairing(self.slots,reset=i);self.draw_channels()
     def equalizer(self,slot):
         win=tk.Toplevel(self.root);win.title("Equalizador — "+slot.name);win.configure(bg="#101823");win.geometry("500x350")
         f=ttk.Frame(win,padding=14);f.pack(fill="both",expand=True)
@@ -117,7 +140,7 @@ class App:
         ttk.Button(f,text="Zerar EQ",command=lambda:[sc.set(0) for sc in sliders]).pack(pady=10)
     def pair(self,slot):
         if not self.hub:messagebox.showinfo("Pareamento","Inicie a transmissão ou o teste com sinal baixo.");return
-        win=tk.Toplevel(self.root);win.title("Pareamento — "+slot.name);win.geometry("520x520")
+        win=tk.Toplevel(self.root);win.title("Pareamento — "+slot.name);win.geometry("560x720")
         win.configure(bg="#101823");f=ttk.Frame(win,padding=15);f.pack(fill="both",expand=True)
         ttk.Label(f,text=slot.name,style="Title.TLabel").pack(anchor="w")
         ips=ip_addresses();ip=tk.StringVar(value=ips[0]);ttk.Label(f,text="Endereço da rede local").pack(anchor="w")
@@ -127,7 +150,7 @@ class App:
         native=tk.StringVar()
         def update(_=None):
             link.set(f"http://{ip.get()}:{self.hub.http_port}/?join={slot.token}" if self.hub else "")
-            native.set(f"Android nativo: IP {ip.get()} • PIN exclusivo {slot.pin}\nQR/URL válido nesta sessão. Abra e toque em Conectar.")
+            native.set(f"IP: {ip.get()}\nPIN: {slot.pin}")
             try:
                 import qrcode
                 from PIL import ImageTk,Image
@@ -136,7 +159,8 @@ class App:
             except Exception:qr.configure(text="QR indisponível. Use o endereço acima.",image="")
         cb.bind("<<ComboboxSelected>>",update);update()
         ttk.Button(f,text="Copiar endereço",command=lambda:(win.clipboard_clear(),win.clipboard_append(link.get()))).pack()
-        ttk.Label(f,textvariable=native).pack(pady=7)
+        ttk.Label(f,text="NO APLICATIVO ANDROID, DIGITE:").pack(pady=(8,0))
+        ttk.Label(f,textvariable=native,font=("Segoe UI",26,"bold"),justify="center").pack(pady=4)
         def unpair():
             if not messagebox.askyesno("Desparear","Desconectar e invalidar o link e o PIN deste retorno?",parent=win):return
             self.hub.kick(slot);apply_pairing(self.slots,reset=self.slots.index(slot));win.destroy();self.pair(slot)
@@ -172,6 +196,8 @@ class App:
                 hub=self.hub
                 def callback(indata,frames,time_info,status):
                     if status: hub.capture_flags+=1
+                    g=self.gain
+                    if g!=1: indata=np.clip(np.frombuffer(indata,dtype="<i2")*g,-32768,32767).astype("<i2").tobytes()
                     hub.submit(indata,ch)
                 self.stream=sd.RawInputStream(device=idx,channels=ch,samplerate=RATE,dtype="int16",blocksize=int(self.buf.get()),latency="low",extra_settings=extras,callback=callback)
                 self.stream.start()
@@ -188,11 +214,11 @@ class App:
         while not stop.is_set():
             # Sinais de teste não musicais, volume baixo (-30 dBFS), em intervalos.
             vals=array.array('h')
-            for i in range(96):
+            for i in range(240):
                 t=(n+i)/RATE; v=1000 if t%1<.12 else 0
                 vals.extend((int(v*math.sin(2*math.pi*430*t)),int(v*math.sin(2*math.pi*710*t))))
-            hub.submit(vals.tobytes()); n+=96
-            deadline+=.002; stop.wait(max(0,deadline-time.perf_counter()))
+            hub.submit(vals.tobytes()); n+=240
+            deadline+=.005; stop.wait(max(0,deadline-time.perf_counter()))
             if time.perf_counter()-deadline>.05: deadline=time.perf_counter()
     def tick(self):
         for slot,btn,meter,pct,status in self.widgets:

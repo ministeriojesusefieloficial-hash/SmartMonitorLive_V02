@@ -12,3 +12,15 @@ Faders Instrumentos e Vozes no receptor HTML (só com 2 entradas separadas), sin
 
 ## V0.5
 Pareamento persistente por retorno e botão Desparear; reconexão automática no navegador; filas maiores (menos cortes, pode somar atraso); APK salva IP/PIN, conecta ao abrir, buffer inicial 40 ms, Wi-Fi de baixa latência. Sem teste em aparelhos. Pendente: faders no APK, login com senha, layout estreito.
+
+## V0.6
+APK: descarte gradual em vez de cortes em bloco; dica de buffer a cada 5 s; ignora ":porta" no IP. PC: PIN e IP grandes na janela do QR. Java não compilado nem testado aqui. Pendente: login, layout, faders no APK, ganho de entrada ASIO, pacotes maiores.
+
+## V0.7
+Pacotes de 5 ms (240 frames): 200 por segundo em vez de 500. EXE e APK precisam ser da V0.7 juntos. APK ajustado ao novo pacote. PC: prioridade alta, buffer de captura padrão 256, ganho de entrada 0 a 18 dB. Java, Windows e aparelhos não testados.
+
+## V0.8
+Faders estilo mesa: PC (fader.py, escala em dB), navegador (três faixas verticais), APK (botão deslizante maior). Telas não testadas visualmente.
+
+## V0.9
+Login por canal (criado no PC, senha com hash). Teste: usuários 1 a 6, senha 1234 (trocar). APK: tela de login, um fader vertical longo, lembra o acesso. Login trafega em HTTP na rede local, sem criptografia. APK e telas não testados.

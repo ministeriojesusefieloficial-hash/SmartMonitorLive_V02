@@ -3,7 +3,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 final class Packet {
-    static final int MAX_FRAMES=96;
+    static final int MAX_FRAMES=240;
     final long seq;
     final byte[] pcm;
     Packet(long seq,byte[] pcm){this.seq=seq;this.pcm=pcm;}

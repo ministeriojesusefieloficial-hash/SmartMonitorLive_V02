@@ -23,6 +23,7 @@ final class Receiver implements AutoCloseable {
     private volatile long rtt=-1;
     private Thread network,playback;
     private long expected=-1;
+    private int excess;
     Receiver(String host,String pin,String name,Listener listener){this.host=host;this.pin=pin;this.name=name.replace("|"," ").replace("\n"," ");this.listener=listener;}
     void setBuffer(int ms){bufferMs=Math.max(4,Math.min(80,ms));}
     void setVolume(float gain){volume=Math.max(0,Math.min(1,gain));AudioTrack t=track;if(t!=null)try{t.setVolume(volume);}catch(Exception ignored){}}
@@ -46,7 +47,7 @@ final class Receiver implements AutoCloseable {
                     synchronized(queue){
                         if(expected>=0&&p.seq<expected)continue;
                         queue.putIfAbsent(p.seq,p);
-                        int max=bufferMs/2+40;
+                        int max=bufferMs/5+24;
                         while(queue.size()>max){queue.pollFirstEntry();cuts++;}
                         queue.notifyAll();
                     }
@@ -62,33 +63,36 @@ final class Receiver implements AutoCloseable {
             if(min<=0)throw new IllegalStateException("Saída 48 kHz indisponível");
             t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(Math.max(min,96*4*4)).setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(Math.max(min,240*4*2)).setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
             if(t.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException("AudioTrack não inicializado");
             track=t;t.setVolume(volume);
             int desired=Math.max(192,Math.min(t.getBufferCapacityInFrames(),480));
             t.setBufferSizeInFrames(desired);
-            byte[] silence=new byte[96*4]; long report=0; boolean primed=false;
+            byte[] silence=new byte[240*4]; long report=0; boolean primed=false;
             t.play();
             while(running){
                 byte[] out=silence;
                 synchronized(queue){
-                    int target=Math.max(2,bufferMs/2);
+                    int target=Math.max(2,bufferMs/5);
                     // Reseta após perda prolongada; não toca áudio antigo acumulado.
                     if(lastPacket==0||SystemClock.elapsedRealtime()-lastPacket>350){
                         queue.clear();expected=-1;primed=false;
                     }
                     if(!primed&&queue.size()>=target){expected=queue.firstKey();primed=true;}
                     if(primed){
+                        // Excesso pequeno: descarta 1 pacote (5 ms) a cada 100 ms; só corta em bloco se acumular muito.
                         if(queue.size()>target+20){
                             while(queue.size()>target){queue.pollFirstEntry();cuts++;}
                             expected=queue.firstKey();
-                        }
+                        }else if(queue.size()>target+4){
+                            if(++excess>=20){excess=0;queue.pollFirstEntry();cuts++;if(!queue.isEmpty())expected=queue.firstKey();}
+                        }else excess=0;
                         Packet p=queue.remove(expected);
                         if(p!=null){out=p.pcm;expected=(expected+1)&0xffffffffL;}
                         else{
                             if(!queue.isEmpty()&&queue.firstKey()>expected){
-                                cuts++;expected++;if(queue.firstKey()-expected>12){primed=false;expected=-1;}
+                                cuts++;expected++;if(queue.firstKey()-expected>5){primed=false;expected=-1;}
                             }else{cuts++;primed=false;expected=-1;}
                         }
                     }

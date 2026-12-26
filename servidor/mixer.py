@@ -1,4 +1,5 @@
 """Estado dos retornos, ganho e EQ por destino (processamento PCM16)."""
+import hashlib
 from dataclasses import dataclass, field
 import secrets, threading, math, json, os
 from pathlib import Path
@@ -94,6 +95,30 @@ def apply_pairing(slots,path=None,reset=None):
         saved[str(i)]=[s.token,s.pin]
     save_scenes(saved,path)
     return slots
+
+def _hash(pw,salt):
+    return hashlib.pbkdf2_hmac("sha256",pw.encode(),bytes.fromhex(salt),100000).hex()
+
+def load_users(path=None):
+    """Um login por retorno. Sem cadastro: usuários 1..6 com a senha de teste 1234."""
+    path=path or STATE_PATH.with_name("usuarios.json")
+    try:return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError):pass
+    salt=secrets.token_hex(16);h=_hash("1234",salt)
+    return {str(i):[str(i+1),salt,h] for i in range(6)}
+
+def set_user(index,user,password,path=None):
+    path=path or STATE_PATH.with_name("usuarios.json")
+    users=load_users(path);user=user.strip()
+    if not user or len(password)<4:raise ValueError("Informe o usuário e uma senha com 4 caracteres ou mais.")
+    if any(k!=str(index) and v[0].lower()==user.lower() for k,v in users.items()):raise ValueError("Esse usuário já está em outro canal.")
+    salt=secrets.token_hex(16);users[str(index)]=[user,salt,_hash(password,salt)]
+    save_scenes(users,path)
+
+def check_login(user,password,path=None):
+    for k,(name,salt,h) in load_users(path).items():
+        if name.lower()==user.strip().lower() and secrets.compare_digest(h,_hash(password,salt)):return int(k)
+    return None
 
 def load_scenes(path=STATE_PATH):
     try:

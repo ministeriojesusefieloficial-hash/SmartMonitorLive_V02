@@ -5,7 +5,7 @@ from engine import Hub,decode
 from mixer import Slot,new_slots,load_scenes,save_scenes,grade_rtt
 from aiohttp import ClientSession,WSServerHandshakeError
 import numpy as np
-PCM=np.tile(np.array([12000,-8000],dtype="<i2"),96).tobytes()
+PCM=np.tile(np.array([12000,-8000],dtype="<i2"),240).tobytes()
 
 class TestMixer(unittest.TestCase):
     def test_independent_gain_and_mute(self):

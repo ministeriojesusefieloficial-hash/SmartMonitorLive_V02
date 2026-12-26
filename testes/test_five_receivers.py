@@ -19,7 +19,7 @@ class FiveReceivers(unittest.TestCase):
                     except socket.timeout: break
             for i,s in enumerate(sockets):
                 t=threading.Thread(target=reader,args=(i,s));t.start();threads.append(t)
-            pcm=array.array('h',[1000,-500]*96).tobytes()
+            pcm=array.array('h',[1000,-500]*240).tobytes()
             deadline=time.perf_counter()
             for j in range(500):
                 h.submit(pcm);deadline+=.002;time.sleep(max(0,deadline-time.perf_counter()))

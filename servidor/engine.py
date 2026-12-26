@@ -5,7 +5,7 @@ from pathlib import Path
 from aiohttp import web
 
 RATE=48000
-FRAMES=96
+FRAMES=240
 HEADER=struct.Struct("!4sIHH")
 MAGIC=b"SML1"
 UDP_PORT=8766
@@ -49,6 +49,7 @@ class Hub:
     def __init__(self, host="0.0.0.0", udp_port=UDP_PORT, http_port=HTTP_PORT,slots=None):
         self.host=host; self.udp_port=udp_port; self.http_port=http_port
         self.pin=f"{secrets.randbelow(1000000):06d}"
+        self.users_path=None; self.fails={}
         self.slots=slots; self.clients={}; self.lock=threading.RLock()
         self.audio=queue.Queue(32); self.stop_event=threading.Event()
         self.seq=0; self.drops=0; self.capture_flags=0
@@ -182,6 +183,18 @@ class Hub:
         return web.json_response({"name":slot.name})
     async def _index(self,request):
         return web.FileResponse(Path(__file__).with_name("receptor.html"))
+    async def _login(self,request):
+        from mixer import check_login
+        ip=request.remote;n,since=self.fails.get(ip,(0,0.))
+        if n>=5 and time.monotonic()-since<30:raise web.HTTPTooManyRequests()
+        try:
+            data=await request.json()
+            i=check_login(str(data["user"])[:40],str(data["password"])[:80],self.users_path)
+        except (ValueError,KeyError,TypeError):raise web.HTTPBadRequest()
+        if i is None or self.slots is None or i>=len(self.slots):
+            self.fails[ip]=(n+1 if n<5 else 1,time.monotonic());raise web.HTTPForbidden()
+        self.fails.pop(ip,None);s=self.slots[i]
+        return web.json_response({"pin":s.pin,"name":s.name})
     async def _ws(self,request):
         import asyncio
         credential=request.query.get("join","") if self.slots is not None else request.query.get("pin","")
@@ -192,7 +205,7 @@ class Hub:
             if slot and any(p.slot is slot for p in self.clients.values()):raise web.HTTPConflict(text="Retorno já conectado")
         ws=web.WebSocketResponse(heartbeat=10,max_msg_size=1024)
         await ws.prepare(request)
-        key=("web",id(ws)); p=Peer(request.query.get("name","Navegador")[:40],"Web",queue=asyncio.Queue(maxsize=50),ws=ws,slot=slot)
+        key=("web",id(ws)); p=Peer(request.query.get("name","Navegador")[:40],"Web",queue=asyncio.Queue(maxsize=24),ws=ws,slot=slot)
         with self.lock: self.clients[key]=p
         async def writer():
             while not ws.closed:
@@ -224,7 +237,7 @@ class Hub:
         self.loop=asyncio.new_event_loop(); asyncio.set_event_loop(self.loop)
         async def setup():
             app=web.Application()
-            app.router.add_get("/",self._index); app.router.add_get("/ws",self._ws); app.router.add_get("/profile",self._profile)
+            app.router.add_get("/",self._index); app.router.add_get("/ws",self._ws); app.router.add_get("/profile",self._profile); app.router.add_post("/login",self._login)
             self.runner=web.AppRunner(app,shutdown_timeout=1); await self.runner.setup()
             site=web.TCPSite(self.runner,self.host,self.http_port); await site.start()
             self.http_port=site._server.sockets[0].getsockname()[1]
