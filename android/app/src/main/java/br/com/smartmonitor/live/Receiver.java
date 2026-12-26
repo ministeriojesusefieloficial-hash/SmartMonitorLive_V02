@@ -15,7 +15,7 @@ final class Receiver implements AutoCloseable {
     private final Listener listener;
     private final TreeMap<Long,Packet> queue=new TreeMap<>();
     private volatile boolean running;
-    private volatile int bufferMs=12;
+    private volatile int bufferMs=40;
     private volatile float volume=.15f;
     private volatile DatagramSocket socket;
     private volatile AudioTrack track;
@@ -46,7 +46,7 @@ final class Receiver implements AutoCloseable {
                     synchronized(queue){
                         if(expected>=0&&p.seq<expected)continue;
                         queue.putIfAbsent(p.seq,p);
-                        int max=bufferMs/2+12;
+                        int max=bufferMs/2+40;
                         while(queue.size()>max){queue.pollFirstEntry();cuts++;}
                         queue.notifyAll();
                     }
@@ -80,7 +80,7 @@ final class Receiver implements AutoCloseable {
                     }
                     if(!primed&&queue.size()>=target){expected=queue.firstKey();primed=true;}
                     if(primed){
-                        if(queue.size()>target+5){
+                        if(queue.size()>target+20){
                             while(queue.size()>target){queue.pollFirstEntry();cuts++;}
                             expected=queue.firstKey();
                         }

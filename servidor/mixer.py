@@ -82,6 +82,19 @@ def new_slots(data=None):
         out.append(s)
     return out
 
+def apply_pairing(slots,path=None,reset=None):
+    """Mantém link e PIN de cada retorno entre sessões; reset=índice gera novos."""
+    path=path or STATE_PATH.with_name("pareamento.json")
+    try:saved=json.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError):saved={}
+    for i,s in enumerate(slots):
+        if i==reset:
+            s.token=secrets.token_urlsafe(18);s.pin=f"{secrets.randbelow(1000000):06d}"
+        elif str(i) in saved:s.token,s.pin=saved[str(i)]
+        saved[str(i)]=[s.token,s.pin]
+    save_scenes(saved,path)
+    return slots
+
 def load_scenes(path=STATE_PATH):
     try:
         data=json.loads(path.read_text(encoding="utf-8"))

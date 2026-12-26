@@ -50,7 +50,7 @@ class Hub:
         self.host=host; self.udp_port=udp_port; self.http_port=http_port
         self.pin=f"{secrets.randbelow(1000000):06d}"
         self.slots=slots; self.clients={}; self.lock=threading.RLock()
-        self.audio=queue.Queue(8); self.stop_event=threading.Event()
+        self.audio=queue.Queue(32); self.stop_event=threading.Event()
         self.seq=0; self.drops=0; self.capture_flags=0
         self.levels=(0,0); self.loop=None; self.runner=None; self.sock=None; self.threads=[]
         self.started=threading.Event(); self.error=None
@@ -68,6 +68,13 @@ class Hub:
         if self.loop and self.loop.is_running():
             self.loop.call_soon_threadsafe(self.loop.stop)
         for t in self.threads: t.join(2)
+    def kick(self,slot):
+        with self.lock:
+            for k,p in list(self.clients.items()):
+                if p.slot is slot:
+                    self.clients.pop(k)
+                    if p.ws is not None and self.loop:
+                        self.loop.call_soon_threadsafe(self.loop.create_task,p.ws.close())
     def submit(self,data, channels=2):
         # Callback de captura: nenhuma operação de rede.
         data=bytes(data)
@@ -185,7 +192,7 @@ class Hub:
             if slot and any(p.slot is slot for p in self.clients.values()):raise web.HTTPConflict(text="Retorno já conectado")
         ws=web.WebSocketResponse(heartbeat=10,max_msg_size=1024)
         await ws.prepare(request)
-        key=("web",id(ws)); p=Peer(request.query.get("name","Navegador")[:40],"Web",queue=asyncio.Queue(maxsize=12),ws=ws,slot=slot)
+        key=("web",id(ws)); p=Peer(request.query.get("name","Navegador")[:40],"Web",queue=asyncio.Queue(maxsize=50),ws=ws,slot=slot)
         with self.lock: self.clients[key]=p
         async def writer():
             while not ws.closed:

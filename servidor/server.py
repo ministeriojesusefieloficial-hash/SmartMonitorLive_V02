@@ -5,7 +5,7 @@ from tkinter import ttk,messagebox
 import socket, threading, time, math, array
 import sounddevice as sd
 from engine import Hub,RATE,ROUTES
-from mixer import new_slots,load_scenes,save_scenes,grade_rtt,FREQ
+from mixer import new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,FREQ
 
 def ip_addresses():
     ips=set()
@@ -21,7 +21,7 @@ class App:
     def __init__(self,root):
         self.root=root; self.root.title("SmartMonitor Live 0.3 | Mixer Digital"); self.root.geometry("1150x850");self.root.minsize(860,650)
         self.hub=None; self.stream=None; self.tone_stop=None; self.devices={}
-        self.scenes=load_scenes(); self.scene=tk.StringVar(value=next(iter(self.scenes))); self.slots=new_slots(self.scenes[self.scene.get()]);self.widgets=[]
+        self.scenes=load_scenes(); self.scene=tk.StringVar(value=next(iter(self.scenes))); self.slots=apply_pairing(new_slots(self.scenes[self.scene.get()]));self.widgets=[]
         self.root.configure(bg="#101823")
         style=ttk.Style(); style.theme_use("clam")
         style.configure("TFrame",background="#101823");style.configure("TLabel",background="#101823",foreground="#e8eff8",font=("Segoe UI",10))
@@ -68,7 +68,7 @@ class App:
     def load_scene(self):
         if self.hub:messagebox.showinfo("Cena","Pare a sessão antes de carregar outra cena.");return
         if self.scene.get() not in self.scenes:messagebox.showinfo("Cena","Salve a cena com o novo nome primeiro.");return
-        self.slots=new_slots(self.scenes[self.scene.get()]);self.draw_channels()
+        self.slots=apply_pairing(new_slots(self.scenes[self.scene.get()]));self.draw_channels()
     def channels(self):
         if self.mono.get():return 1
         try:return min(2,sd.query_devices(self.devices[self.dev.get()])["max_input_channels"])
@@ -117,7 +117,7 @@ class App:
         ttk.Button(f,text="Zerar EQ",command=lambda:[sc.set(0) for sc in sliders]).pack(pady=10)
     def pair(self,slot):
         if not self.hub:messagebox.showinfo("Pareamento","Inicie a transmissão ou o teste com sinal baixo.");return
-        win=tk.Toplevel(self.root);win.title("Pareamento — "+slot.name);win.geometry("520x470")
+        win=tk.Toplevel(self.root);win.title("Pareamento — "+slot.name);win.geometry("520x520")
         win.configure(bg="#101823");f=ttk.Frame(win,padding=15);f.pack(fill="both",expand=True)
         ttk.Label(f,text=slot.name,style="Title.TLabel").pack(anchor="w")
         ips=ip_addresses();ip=tk.StringVar(value=ips[0]);ttk.Label(f,text="Endereço da rede local").pack(anchor="w")
@@ -137,6 +137,10 @@ class App:
         cb.bind("<<ComboboxSelected>>",update);update()
         ttk.Button(f,text="Copiar endereço",command=lambda:(win.clipboard_clear(),win.clipboard_append(link.get()))).pack()
         ttk.Label(f,textvariable=native).pack(pady=7)
+        def unpair():
+            if not messagebox.askyesno("Desparear","Desconectar e invalidar o link e o PIN deste retorno?",parent=win):return
+            self.hub.kick(slot);apply_pairing(self.slots,reset=self.slots.index(slot));win.destroy();self.pair(slot)
+        ttk.Button(f,text="Desparear (novo usuário)",command=unpair).pack()
     def tips(self):
         messagebox.showinfo("Diagnóstico","A latência do driver é uma informação reportada; RTT é ida e volta da rede. Nenhuma delas mede o atraso físico completo.\n\nTeste 48 kHz: buffer 96 ou 128; se houver cortes, 192/256. Use WASAPI exclusivo ou ASIO se disponíveis. PC por cabo, Wi-Fi dedicado 5 GHz, fone com fio. Compare interface externa e USB direto com o mesmo celular. Use medir_latencia.py para gravar referência e retorno.")
     def refresh(self):
@@ -215,7 +219,7 @@ class App:
             self.stream=None
         if self.hub:self.hub.stop();self.hub=None
         # Tokens different on every restart, while mixer configuration remains.
-        self.slots=new_slots([s.data() for s in self.slots]);self.draw_channels()
+        self.slots=apply_pairing(new_slots([s.data() for s in self.slots]));self.draw_channels()
         self.info.configure(text="Servidor parado");self.diag.configure(text="Diagnóstico: servidor parado");self.start_btn.configure(state="normal");self.demo_btn.configure(state="normal");self.stop_btn.configure(state="disabled")
     def close(self): self.stop(); self.root.destroy()
 

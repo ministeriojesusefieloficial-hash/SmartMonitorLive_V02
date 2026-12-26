@@ -9,3 +9,6 @@ Fader master sempre visível. Faders 1/2 só com entrada de 2 canais e "Separar 
 
 ## V0.4
 Faders Instrumentos e Vozes no receptor HTML (só com 2 entradas separadas), sincronizados com o PC. O APK ainda não tem esses faders. Não testado em celular nem na tela do Windows.
+
+## V0.5
+Pareamento persistente por retorno e botão Desparear; reconexão automática no navegador; filas maiores (menos cortes, pode somar atraso); APK salva IP/PIN, conecta ao abrir, buffer inicial 40 ms, Wi-Fi de baixa latência. Sem teste em aparelhos. Pendente: faders no APK, login com senha, layout estreito.

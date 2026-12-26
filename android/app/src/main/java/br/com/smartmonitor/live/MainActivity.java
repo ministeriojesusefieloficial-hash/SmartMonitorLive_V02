@@ -37,21 +37,22 @@ public class MainActivity extends Activity {
         volLabel=label(monitor,"15%",16,ACCENT,true);volume=new SeekBar(this);volume.setMax(100);volume.setProgress(15);monitor.addView(volume);
         mute=button(monitor,"Silenciar",false);mute.setOnClickListener(v->{muted=!muted;mute.setText(muted?"Ativar som":"Silenciar");updateVolume();});
         label(monitor,"Buffer de rede",17,INK,true);
-        bufferLabel=label(monitor,"12 ms",16,ACCENT,true);buffer=new SeekBar(this);buffer.setMax(38);buffer.setProgress(4);monitor.addView(buffer);
+        bufferLabel=label(monitor,"40 ms",16,ACCENT,true);buffer=new SeekBar(this);buffer.setMax(38);buffer.setProgress(18);monitor.addView(buffer);
         metrics=label(monitor,"Fila: —   Cortes: —\nBuffer de áudio: —",15,SECOND,false);
         label(root,"Use fone com fio. Comece com volume baixo. A mixagem é atribuída pelo operador no computador.",14,SECOND,false);
         label(root,"Fila e buffer não são a latência total. Mantenha esta tela aberta durante os testes.",13,SECOND,false);
         volume.setOnSeekBarChangeListener(change(()->updateVolume()));
         buffer.setOnSeekBarChangeListener(change(()->{int ms=4+buffer.getProgress()*2;bufferLabel.setText(ms+" ms");if(receiver!=null)receiver.setBuffer(ms);}));
-        android.content.SharedPreferences pref=getPreferences(0);ip.setText(pref.getString("ip",""));name.setText(pref.getString("name","Músico"));
+        android.content.SharedPreferences pref=getPreferences(0);ip.setText(pref.getString("ip",""));name.setText(pref.getString("name","Músico"));pin.setText(pref.getString("pin",""));
+        if(!ip.getText().toString().isEmpty()&&pin.length()==6)start();
     }
     private void start(){
         String host=ip.getText().toString().trim(),code=pin.getText().toString().trim(),n=name.getText().toString().trim();
         if(host.isEmpty()||!code.matches("[0-9]{6}")){status.setText("Informe o IP e o PIN correto.");return;}
-        getPreferences(0).edit().putString("ip",host).putString("name",n).apply();
+        getPreferences(0).edit().putString("ip",host).putString("name",n).putString("pin",code).apply();
         try{
             WifiManager manager=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            if(manager!=null){wifiLock=manager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF,"SmartMonitorLive");wifiLock.setReferenceCounted(false);wifiLock.acquire();}
+            if(manager!=null){wifiLock=manager.createWifiLock(android.os.Build.VERSION.SDK_INT>=29?WifiManager.WIFI_MODE_FULL_LOW_LATENCY:WifiManager.WIFI_MODE_FULL_HIGH_PERF,"SmartMonitorLive");wifiLock.setReferenceCounted(false);wifiLock.acquire();}
         }catch(Exception ignored){}
         final int id=++generation;
         receiver=new Receiver(host,code,n.isEmpty()?"Músico":n,(s,q,c,r,a)->runOnUiThread(()->{
