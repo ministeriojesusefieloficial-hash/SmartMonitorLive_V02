@@ -1,0 +1,109 @@
+package br.com.smartmonitor.live;
+
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Process;
+import android.os.SystemClock;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.TreeMap;
+
+final class Receiver implements AutoCloseable {
+    interface Listener { void status(String text,int queueMs,long cuts,long received,int deviceBufferMs); }
+    private final String host,pin,name;
+    private final Listener listener;
+    private final TreeMap<Long,Packet> queue=new TreeMap<>();
+    private volatile boolean running;
+    private volatile int bufferMs=12;
+    private volatile float volume=.15f;
+    private volatile DatagramSocket socket;
+    private volatile AudioTrack track;
+    private volatile long received,cuts,lastPacket;
+    private volatile long rtt=-1;
+    private Thread network,playback;
+    private long expected=-1;
+    Receiver(String host,String pin,String name,Listener listener){this.host=host;this.pin=pin;this.name=name.replace("|"," ").replace("\n"," ");this.listener=listener;}
+    void setBuffer(int ms){bufferMs=Math.max(4,Math.min(80,ms));}
+    void setVolume(float gain){volume=Math.max(0,Math.min(1,gain));AudioTrack t=track;if(t!=null)try{t.setVolume(volume);}catch(Exception ignored){}}
+    void start(){running=true;network=new Thread(this::networkLoop,"SML-Network");playback=new Thread(this::playLoop,"SML-Playback");network.start();playback.start();}
+    private int queuedMs(){synchronized(queue){int bytes=0;for(Packet p:queue.values())bytes+=p.pcm.length;return bytes/192;}}
+    private void networkLoop(){
+        try(DatagramSocket s=new DatagramSocket()){
+            socket=s;s.connect(InetAddress.getByName(host),8766);s.setSoTimeout(150);
+            long hello=0;byte[] buf=new byte[1024];
+            while(running){
+                long now=SystemClock.elapsedRealtime();
+                if(now-hello>=900||hello==0){
+                    byte[] m=("HELLO|"+pin+"|"+name+"|"+cuts+"|"+rtt+"|"+queuedMs()).getBytes(StandardCharsets.UTF_8);
+                    s.send(new DatagramPacket(m,m.length));hello=now;
+                }
+                try{
+                    DatagramPacket d=new DatagramPacket(buf,buf.length);s.receive(d);
+                    if(d.getLength()==2&&d.getData()[0]=='O'&&d.getData()[1]=='K'){rtt=SystemClock.elapsedRealtime()-hello;continue;}
+                    Packet p=Packet.decode(d.getData(),d.getLength());if(p==null)continue;
+                    lastPacket=SystemClock.elapsedRealtime();received++;
+                    synchronized(queue){
+                        if(expected>=0&&p.seq<expected)continue;
+                        queue.putIfAbsent(p.seq,p);
+                        int max=bufferMs/2+12;
+                        while(queue.size()>max){queue.pollFirstEntry();cuts++;}
+                        queue.notifyAll();
+                    }
+                }catch(SocketTimeoutException ignored){}
+            }
+        }catch(Exception e){if(running){running=false;listener.status("Falha de rede: "+e.getMessage(),0,cuts,received,0);}}
+    }
+    private void playLoop(){
+        AudioTrack t=null;
+        try{
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+            int min=AudioTrack.getMinBufferSize(48000,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT);
+            if(min<=0)throw new IllegalStateException("Saída 48 kHz indisponível");
+            t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(Math.max(min,96*4*4)).setTransferMode(AudioTrack.MODE_STREAM)
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
+            if(t.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException("AudioTrack não inicializado");
+            track=t;t.setVolume(volume);
+            int desired=Math.max(192,Math.min(t.getBufferCapacityInFrames(),480));
+            t.setBufferSizeInFrames(desired);
+            byte[] silence=new byte[96*4]; long report=0; boolean primed=false;
+            t.play();
+            while(running){
+                byte[] out=silence;
+                synchronized(queue){
+                    int target=Math.max(2,bufferMs/2);
+                    // Reseta após perda prolongada; não toca áudio antigo acumulado.
+                    if(lastPacket==0||SystemClock.elapsedRealtime()-lastPacket>350){
+                        queue.clear();expected=-1;primed=false;
+                    }
+                    if(!primed&&queue.size()>=target){expected=queue.firstKey();primed=true;}
+                    if(primed){
+                        if(queue.size()>target+5){
+                            while(queue.size()>target){queue.pollFirstEntry();cuts++;}
+                            expected=queue.firstKey();
+                        }
+                        Packet p=queue.remove(expected);
+                        if(p!=null){out=p.pcm;expected=(expected+1)&0xffffffffL;}
+                        else{
+                            if(!queue.isEmpty()&&queue.firstKey()>expected){
+                                cuts++;expected++;if(queue.firstKey()-expected>12){primed=false;expected=-1;}
+                            }else{cuts++;primed=false;expected=-1;}
+                        }
+                    }
+                }
+                int off=0;
+                while(off<out.length&&running){
+                    int n=t.write(out,off,out.length-off,AudioTrack.WRITE_BLOCKING);
+                    if(n<0)throw new IllegalStateException("Saída de áudio: "+n);
+                    if(n==0){SystemClock.sleep(1);continue;}off+=n;
+                }
+                long now=SystemClock.elapsedRealtime();
+                if(now-report>400){report=now;listener.status(lastPacket!=0&&now-lastPacket<350?"Recebendo • "+(rtt<0?"RTT pendente":((rtt<=6?"rede ótima":rtt<=18?"rede boa":rtt<=35?"rede instável":"rede ruim")+" • "+rtt+" ms RTT")):"Aguardando áudio / confira PIN",queuedMs(),cuts,received,t.getBufferSizeInFrames()*1000/48000);}
+            }
+        }catch(Exception e){if(running){running=false;listener.status("Falha de áudio: "+e.getMessage(),0,cuts,received,0);}}
+        finally{track=null;if(t!=null){try{t.pause();t.flush();t.stop();}catch(Exception ignored){}t.release();}DatagramSocket s=socket;if(s!=null)s.close();}
+    }
+    public void close(){running=false;DatagramSocket s=socket;if(s!=null)s.close();synchronized(queue){queue.clear();queue.notifyAll();}}
+}
