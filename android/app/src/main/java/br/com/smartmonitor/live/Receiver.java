@@ -22,6 +22,9 @@ final class Receiver implements AutoCloseable {
     private volatile long received,cuts,lastPacket;
     private volatile long rtt=-1;
     private Thread network,playback;
+    interface Recorded { void done(byte[] pcm); }
+    private volatile java.io.ByteArrayOutputStream rec; private volatile Recorded recorded;
+    void record(Recorded r){recorded=r;rec=new java.io.ByteArrayOutputStream();}
     private long expected=-1;
     private int excess,extra;
     private long stableSince;
@@ -101,6 +104,8 @@ final class Receiver implements AutoCloseable {
                         }
                     }
                 }
+                java.io.ByteArrayOutputStream take=rec;
+                if(take!=null){take.write(out,0,out.length);if(take.size()>=48000*4*20){rec=null;recorded.done(take.toByteArray());}}
                 int off=0;
                 while(off<out.length&&running){
                     int n=t.write(out,off,out.length-off,AudioTrack.WRITE_BLOCKING);

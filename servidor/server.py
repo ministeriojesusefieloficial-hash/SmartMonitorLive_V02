@@ -1,6 +1,8 @@
 import os
 os.environ.setdefault("SD_ENABLE_ASIO","1")
 import numpy as np
+import wave
+from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 import socket, threading, time, math, array
@@ -73,11 +75,28 @@ class App:
         r=line();ttk.Button(r,text="Salvar",command=self.save_scene).pack(side="left")
         ttk.Button(r,text="Carregar",command=self.load_scene).pack(side="left",padx=6)
         ttk.Button(side,text="Diagnóstico / dicas",command=self.tips).pack(anchor="w",pady=8)
+        self.rec=None
+        self.rec_btn=ttk.Button(side,text="Gravar 20 s",command=self.record);self.rec_btn.pack(anchor="w")
         self.draw_channels()
         self.stats=ttk.Label(side,text="Use fone com fio.",wraplength=300);self.stats.pack(anchor="w",pady=6)
         self.refresh();root.protocol("WM_DELETE_WINDOW",self.close);self.tick()
         try:root.state("zoomed")
         except tk.TclError:pass
+    def record(self):
+        if not self.stream: messagebox.showinfo("Gravação","Inicie a transmissão (não o Teste) antes de gravar.");return
+        ch=self.stream.channels; self.rec=(time.monotonic(),[])
+        self.rec_btn.configure(state="disabled",text="Gravando…")
+        def finish():
+            start,blocks=self.rec; self.rec=None; wall=time.monotonic()-start
+            self.rec_btn.configure(state="normal",text="Gravar 20 s")
+            data=b"".join(blocks); folder=Path.home()/"Downloads"; folder.mkdir(exist_ok=True)
+            path=folder/time.strftime("StageReturn_PC_%H%M%S.wav")
+            try:
+                with wave.open(str(path),"wb") as w:
+                    w.setnchannels(ch);w.setsampwidth(2);w.setframerate(RATE);w.writeframes(data)
+            except OSError as e: messagebox.showerror("Gravação",str(e));return
+            messagebox.showinfo("Gravação",f"Salvo em {path}\nÁudio capturado: {len(data)/(2*ch*RATE):.1f} s em {wall:.1f} s")
+        self.root.after(20000,finish)
     def save_scene(self):
         name=self.scene.get().strip() or "Culto"
         self.scenes[name]=[s.data() for s in self.slots]
@@ -204,6 +223,8 @@ class App:
                     if status: hub.capture_flags+=1
                     g=self.gain
                     if g!=1: indata=np.clip(np.frombuffer(indata,dtype="<i2")*g,-32768,32767).astype("<i2").tobytes()
+                    rec=self.rec
+                    if rec is not None: rec[1].append(bytes(indata))
                     hub.submit(indata,ch)
                 self.stream=sd.RawInputStream(device=idx,channels=ch,samplerate=RATE,dtype="int16",blocksize=int(self.buf.get()),latency="low",extra_settings=extras,callback=callback)
                 self.stream.start()

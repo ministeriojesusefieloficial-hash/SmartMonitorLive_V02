@@ -36,3 +36,9 @@ APK: reserva de saída do AudioTrack de 40 ms (antes 10 a 15 ms), crescendo a ca
 
 ## V1.3
 PC: fundo preto puro e logo sem sombreado, faders maiores, canais estreitos à esquerda, painel lateral de configurações. Não visualizado no Windows.
+
+## V1.4
+APK: reconecta ao voltar para o app; menu "Ajustes de conexão" (buffer 20/40/80/150 ms, salvo). Java não compilado nem testado aqui.
+
+## V1.5
+Diagnóstico: botão "Gravar 20 s" no PC (som capturado) e no APK (som entregue à saída), em WAV nos Downloads. Sem teste em aparelhos; Java não compilado aqui.

@@ -14,7 +14,7 @@ public class MainActivity extends Activity {
     private static final int BG=0xff080c12,INK=0xffe8eff8,SECOND=0xffa4b3c8,ACCENT=0xff00c8f0;
     private Receiver receiver; private WifiManager.WifiLock wifiLock;
     private SharedPreferences pref; private TextView status; private Button connect;
-    private float level=.15f; private boolean muted; private int generation;
+    private boolean resume; private float level=.15f; private boolean muted; private int generation;
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -53,6 +53,12 @@ public class MainActivity extends Activity {
         r.addView(new Fader(this),new LinearLayout.LayoutParams(-1,0,1));
         Button mute=button(r,muted?"Ativar som":"Silenciar");mute.setOnClickListener(v->{muted=!muted;mute.setText(muted?"Ativar som":"Silenciar");apply();});
         connect=button(r,"Conectar");connect.setOnClickListener(v->{if(receiver==null)start();else stop("Desconectado");});
+        Button record=button(r,"Gravar 20 s");record.setOnClickListener(v->{
+            if(receiver==null){status.setText("Conecte antes de gravar.");return;}
+            record.setEnabled(false);record.setText("Gravando…");
+            receiver.record(pcm->{String result=save(pcm);runOnUiThread(()->{record.setEnabled(true);record.setText("Gravar 20 s");new android.app.AlertDialog.Builder(this).setMessage(result).setPositiveButton("OK",null).show();});});
+        });
+        button(r,"Ajustes de conexão").setOnClickListener(v->settings());
         button(r,"Trocar PIN").setOnClickListener(v->{stop("");pref.edit().remove("pin").apply();login("");});
         start();
     }
@@ -68,14 +74,40 @@ public class MainActivity extends Activity {
             status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Trocar PIN e confira o número.":s+"\nCortes: "+c+" • buffer "+a+" ms");
             if(s.startsWith("Falha"))stop(s);
         }));
-        receiver.setBuffer(40);apply();receiver.start();connect.setText("Desconectar");status.setText("Conectando…");
+        receiver.setBuffer(pref.getInt("buffer",40));apply();receiver.start();connect.setText("Desconectar");status.setText("Conectando…");
     }
     private void stop(String s){
         generation++;if(receiver!=null){receiver.close();receiver=null;}
         if(wifiLock!=null){try{if(wifiLock.isHeld())wifiLock.release();}catch(Exception ignored){}wifiLock=null;}
         if(connect!=null)connect.setText("Conectar");if(status!=null)status.setText(s);
     }
-    @Override protected void onStop(){super.onStop();if(receiver!=null)stop("Desconectado • tela fechada");}
+    private String save(byte[] pcm){
+        String file="StageReturn_APK_"+System.currentTimeMillis()/1000+".wav";
+        java.nio.ByteBuffer h=java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        h.put("RIFF".getBytes()).putInt(36+pcm.length).put("WAVEfmt ".getBytes()).putInt(16).putShort((short)1).putShort((short)2)
+         .putInt(48000).putInt(192000).putShort((short)4).putShort((short)16).put("data".getBytes()).putInt(pcm.length);
+        try{
+            java.io.OutputStream o; String where="Downloads";
+            if(android.os.Build.VERSION.SDK_INT>=29){
+                android.content.ContentValues v=new android.content.ContentValues();
+                v.put("_display_name",file);v.put("mime_type","audio/wav");
+                o=getContentResolver().openOutputStream(getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,v));
+            }else{java.io.File f=new java.io.File(getExternalFilesDir(null),file);where=f.getAbsolutePath();o=new java.io.FileOutputStream(f);}
+            try(java.io.OutputStream out=o){out.write(h.array());out.write(pcm);}
+            return "Salvo em "+where+": "+file;
+        }catch(Exception e){return "Não foi possível salvar: "+e.getMessage();}
+    }
+    private void settings(){
+        final int[] values={20,40,80,150};
+        String[] names={"Menor atraso (20 ms)","Equilibrado (40 ms)","Estável (80 ms)","Wi-Fi difícil (150 ms)"};
+        int current=1;for(int i=0;i<values.length;i++)if(values[i]==pref.getInt("buffer",40))current=i;
+        new android.app.AlertDialog.Builder(this).setTitle("Buffer de rede")
+            .setSingleChoiceItems(names,current,(d,i)->{pref.edit().putInt("buffer",values[i]).apply();if(receiver!=null)receiver.setBuffer(values[i]);d.dismiss();})
+            .setNegativeButton("Fechar",null).show();
+    }
+    // Volta a ouvir sozinho quando o app é reaberto.
+    @Override protected void onStop(){super.onStop();if(receiver!=null){resume=true;stop("Desconectado • tela fechada");}}
+    @Override protected void onRestart(){super.onRestart();if(resume&&receiver==null){resume=false;start();}}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
 
     /** Fader vertical longo: arraste para ajustar o volume. */
