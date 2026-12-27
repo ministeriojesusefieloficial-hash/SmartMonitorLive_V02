@@ -70,8 +70,15 @@ public class MainActivity extends Activity {
         start();
     }
     private void menu(){
-        new android.app.AlertDialog.Builder(this).setTitle("Ajustes").setItems(new String[]{"Buffer de rede","Gravar 20 s","Trocar PIN"},(d,i)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Ajustes").setItems(new String[]{"Buffer de rede","Gravar 20 s","Trocar PIN","O que significam os números"},(d,i)->{
             if(i==0)settings();
+            else if(i==3)new android.app.AlertDialog.Builder(this).setTitle("Legenda").setMessage(
+                "Buffer: reserva de áudio contra falhas do Wi-Fi. Menor = menos atraso, mais risco de corte. O app pode somar até 40 ms sozinho; o valor na tela já inclui isso.\n\n"+
+                "Fila: áudio esperando para tocar agora. É atraso.\n\n"+
+                "Saída: reserva do celular antes do alto-falante ou fone. Também é atraso.\n\n"+
+                "RTT: ida e volta pela rede. Não é o atraso do som.\n\n"+
+                "Cortes: pacotes perdidos ou descartados. Falhas de saída: o celular ficou sem áudio para tocar.\n\n"+
+                "Para menos atraso, escolha 20 ms. Se picotar, suba para 40 ms.").setPositiveButton("Entendi",null).show();
             else if(i==2){stop("");pref.edit().remove("pin").apply();login("");}
             else if(receiver==null)status.setText("Conecte antes de gravar.");
             else{Toast.makeText(this,"Gravando 20 s…",Toast.LENGTH_LONG).show();

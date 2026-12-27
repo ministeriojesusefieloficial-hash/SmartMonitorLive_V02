@@ -73,7 +73,7 @@ final class Receiver implements AutoCloseable {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
             if(t.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException("AudioTrack não inicializado");
             track=t;t.setVolume(volume);
-            int desired=Math.min(t.getBufferCapacityInFrames(),1920); int underruns=0; // começa com 40 ms de saída
+            int desired=Math.min(t.getBufferCapacityInFrames(),960); int underruns=0; // começa com 20 ms de saída
             t.setBufferSizeInFrames(desired);
             byte[] silence=new byte[240*4]; long report=0; boolean primed=false;
             t.play();
@@ -101,7 +101,7 @@ final class Receiver implements AutoCloseable {
                         else{
                             if(!queue.isEmpty()&&queue.firstKey()>expected){
                                 cuts++;expected++;if(queue.firstKey()-expected>5){primed=false;expected=-1;}
-                            }else{cuts++;primed=false;expected=-1;extra=Math.min(160,extra+20);stableSince=t0;}
+                            }else{cuts++;primed=false;expected=-1;extra=Math.min(40,extra+10);stableSince=t0;}
                         }
                     }
                 }

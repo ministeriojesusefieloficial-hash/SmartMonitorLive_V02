@@ -57,3 +57,9 @@ Nova interface do PC (ui.py): canais em toda a largura, faders metálicos, medid
 
 ## V2.0
 PC: layout conforme a referência, um fader por canal, master geral real (nível, mudo, trava), painéis laterais. APK: filas menores para reduzir atraso e mostra a fila em ms. Não testado em aparelhos.
+
+## V2.1
+APK: buffer automático soma no máximo 40 ms (antes 160) e a saída começa em 20 ms (antes 40), para reduzir o atraso. Pode trazer algum corte. Não testado em aparelho.
+
+## V2.2
+APK: legenda dos números em Ajustes. Não testado em aparelho.
