@@ -30,3 +30,9 @@ Cortes: APK com buffer adaptativo (40 a 200 ms) e servidor reenviando o pacote a
 
 ## V1.1
 APK: entrada somente com IP e PIN (sem usuário e senha); botão de login removido do PC. APK não compilado nem testado aqui.
+
+## V1.2
+APK: reserva de saída do AudioTrack de 40 ms (antes 10 a 15 ms), crescendo a cada falha; contador "Falhas de saída" na tela. Java não compilado nem testado aqui.
+
+## V1.3
+PC: fundo preto puro e logo sem sombreado, faders maiores, canais estreitos à esquerda, painel lateral de configurações. Não visualizado no Windows.

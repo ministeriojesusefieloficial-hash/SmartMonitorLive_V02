@@ -65,11 +65,11 @@ final class Receiver implements AutoCloseable {
             if(min<=0)throw new IllegalStateException("Saída 48 kHz indisponível");
             t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(Math.max(min,240*4*2)).setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(Math.max(min*2,48*200*4)).setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
             if(t.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException("AudioTrack não inicializado");
             track=t;t.setVolume(volume);
-            int desired=Math.max(192,Math.min(t.getBufferCapacityInFrames(),720));
+            int desired=Math.min(t.getBufferCapacityInFrames(),1920); int underruns=0; // começa com 40 ms de saída
             t.setBufferSizeInFrames(desired);
             byte[] silence=new byte[240*4]; long report=0; boolean primed=false;
             t.play();
@@ -108,7 +108,11 @@ final class Receiver implements AutoCloseable {
                     if(n==0){SystemClock.sleep(1);continue;}off+=n;
                 }
                 long now=SystemClock.elapsedRealtime();
-                if(now-report>400){report=now;listener.status(lastPacket!=0&&now-lastPacket<350?"Recebendo • "+(rtt<0?"RTT pendente":((rtt<=6?"rede ótima":rtt<=18?"rede boa":rtt<=35?"rede instável":"rede ruim")+" • "+rtt+" ms RTT")):"Aguardando áudio / confira PIN",queuedMs(),cuts,received,effective());}
+                if(now-report>400){report=now;
+                    // Saída do aparelho ficou sem áudio: não aparece em "Cortes". Aumenta a reserva em 10 ms.
+                    int u=t.getUnderrunCount();
+                    if(u>underruns){underruns=u;t.setBufferSizeInFrames(Math.min(t.getBufferCapacityInFrames(),t.getBufferSizeInFrames()+480));}
+                    String out2="\nFalhas de saída: "+u+" • saída "+t.getBufferSizeInFrames()*1000/48000+" ms";listener.status(lastPacket!=0&&now-lastPacket<350?"Recebendo • "+(rtt<0?"RTT pendente":((rtt<=6?"rede ótima":rtt<=18?"rede boa":rtt<=35?"rede instável":"rede ruim")+" • "+rtt+" ms RTT"))+out2:"Aguardando áudio / confira PIN"+out2,queuedMs(),cuts,received,effective());}
             }
         }catch(Exception e){if(running){running=false;listener.status("Falha de áudio: "+e.getMessage(),0,cuts,received,0);}}
         finally{track=null;if(t!=null){try{t.pause();t.flush();t.stop();}catch(Exception ignored){}t.release();}DatagramSocket s=socket;if(s!=null)s.close();}
