@@ -9,10 +9,6 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.*;
 import android.widget.*;
-import java.io.*;
-import java.net.*;
-import java.nio.charset.StandardCharsets;
-import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final int BG=0xff080c12,INK=0xffe8eff8,SECOND=0xffa4b3c8,ACCENT=0xff00c8f0;
@@ -24,7 +20,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         pref=getPreferences(0); level=pref.getFloat("level",.15f);
-        if(pref.getString("pin","").length()==6&&!pref.getString("user","").isEmpty())player(); else login("");
+        if(pref.getString("pin","").length()==6)player(); else login("");
     }
     private LinearLayout screen(){
         LinearLayout r=new LinearLayout(this);r.setOrientation(1);r.setPadding(dp(22),dp(36),dp(22),dp(22));r.setBackgroundColor(BG);setContentView(r);return r;
@@ -41,40 +37,23 @@ public class MainActivity extends Activity {
         LinearLayout r=screen();
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);logo.setAdjustViewBounds(true);r.addView(logo,new LinearLayout.LayoutParams(-1,-2));text(r,"Entre com o seu canal",15,SECOND);
         EditText ip=field(r,"IP do computador",pref.getString("ip",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        EditText user=field(r,"Usuário",pref.getString("user",""),InputType.TYPE_CLASS_TEXT);
-        EditText pass=field(r,"Senha","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        Button enter=button(r,"Entrar");TextView info=text(r,message,15,ACCENT);
+        EditText pin=field(r,"PIN do canal (6 números)",pref.getString("pin",""),InputType.TYPE_CLASS_NUMBER);
+        Button enter=button(r,"Conectar");text(r,message,15,ACCENT);
+        TextView info=text(r,"O PIN aparece no computador, ao tocar no status do canal.",14,SECOND);
         enter.setOnClickListener(v->{
-            String host=ip.getText().toString().trim().replaceFirst("^https?://","").replaceFirst("[:/].*$",""),u=user.getText().toString().trim(),p=pass.getText().toString();
-            if(host.isEmpty()||u.isEmpty()||p.isEmpty()){info.setText("Preencha os três campos.");return;}
-            enter.setEnabled(false);info.setText("Entrando…");
-            new Thread(()->{
-                String error;
-                try{
-                    HttpURLConnection c=(HttpURLConnection)new URL("http://"+host+":8765/login").openConnection();
-                    c.setConnectTimeout(4000);c.setReadTimeout(4000);c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
-                    try(OutputStream o=c.getOutputStream()){o.write(new JSONObject().put("user",u).put("password",p).toString().getBytes(StandardCharsets.UTF_8));}
-                    int code=c.getResponseCode();
-                    if(code==200){
-                        try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
-                            JSONObject j=new JSONObject(in.readLine());
-                            pref.edit().putString("ip",host).putString("user",u).putString("pin",j.getString("pin")).putString("name",j.getString("name")).apply();
-                        }
-                        runOnUiThread(this::player);return;
-                    }
-                    error=code==403?"Usuário ou senha incorretos.":code==429?"Muitas tentativas. Aguarde 30 segundos.":"Erro do servidor: "+code;
-                }catch(Exception e){error="Não encontrei o computador. Confira o IP, o Wi-Fi e se a transmissão foi iniciada.";}
-                String shown=error;runOnUiThread(()->{enter.setEnabled(true);info.setText(shown);});
-            }).start();
+            String host=ip.getText().toString().trim().replaceFirst("^https?://","").replaceFirst("[:/].*$",""),code=pin.getText().toString().trim();
+            if(host.isEmpty()||!code.matches("[0-9]{6}")){info.setText("Informe o IP e o PIN de 6 números.");return;}
+            pref.edit().putString("ip",host).putString("pin",code).remove("name").remove("user").apply();
+            player();
         });
     }
     private void player(){
         LinearLayout r=screen();
-        text(r,pref.getString("name","Meu canal"),26,INK);status=text(r,"Desconectado",15,ACCENT);
+        text(r,pref.getString("name","Meu retorno"),26,INK);status=text(r,"Desconectado",15,ACCENT);
         r.addView(new Fader(this),new LinearLayout.LayoutParams(-1,0,1));
         Button mute=button(r,muted?"Ativar som":"Silenciar");mute.setOnClickListener(v->{muted=!muted;mute.setText(muted?"Ativar som":"Silenciar");apply();});
         connect=button(r,"Conectar");connect.setOnClickListener(v->{if(receiver==null)start();else stop("Desconectado");});
-        button(r,"Sair (trocar usuário)").setOnClickListener(v->{stop("");pref.edit().remove("pin").apply();login("");});
+        button(r,"Trocar PIN").setOnClickListener(v->{stop("");pref.edit().remove("pin").apply();login("");});
         start();
     }
     private void apply(){if(receiver!=null)receiver.setVolume(muted?0:level);}
@@ -84,9 +63,9 @@ public class MainActivity extends Activity {
             wifiLock=w.createWifiLock(android.os.Build.VERSION.SDK_INT>=29?WifiManager.WIFI_MODE_FULL_LOW_LATENCY:WifiManager.WIFI_MODE_FULL_HIGH_PERF,"SmartMonitorLive");wifiLock.acquire();
         }catch(Exception ignored){}
         final int id=++generation;
-        receiver=new Receiver(pref.getString("ip",""),pref.getString("pin",""),pref.getString("name","Músico"),(s,q,c,n,a)->runOnUiThread(()->{
+        receiver=new Receiver(pref.getString("ip",""),pref.getString("pin",""),"Celular",(s,q,c,n,a)->runOnUiThread(()->{
             if(id!=generation)return;
-            status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Sair e entre de novo.":s+"\nCortes: "+c+" • buffer "+a+" ms");
+            status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Trocar PIN e confira o número.":s+"\nCortes: "+c+" • buffer "+a+" ms");
             if(s.startsWith("Falha"))stop(s);
         }));
         receiver.setBuffer(40);apply();receiver.start();connect.setText("Desconectar");status.setText("Conectando…");

@@ -117,7 +117,6 @@ class App:
             pct=tk.Label(card,text=f"{s.volume}%",bg="#151c24",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack()
             btn=tk.Button(card,text="MUDO",bg="#913e4b" if s.mute else "#34465b",fg="white",relief="flat");btn.configure(command=lambda slot=s,b=btn:(slot.update(mute=not slot.mute),b.configure(bg="#913e4b" if slot.mute else "#34465b")));btn.pack(fill="x",pady=3)
             ttk.Button(card,text="EQ • 5 bandas",command=lambda slot=s:self.equalizer(slot)).pack(fill="x",pady=3)
-            ttk.Button(card,text="Login: "+load_users()[str(i)][0],command=lambda n=i:self.edit_user(n)).pack(fill="x",pady=3)
             status=tk.Label(card,text="Sem medição",bg="#151c24",fg="#a4b3c8",font=("Segoe UI",9),wraplength=148,justify="center");status.pack(pady=5)
             self.widgets.append((s,pair,meter,pct,status))
     def edit_user(self,i):

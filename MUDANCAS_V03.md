@@ -27,3 +27,6 @@ Login por canal (criado no PC, senha com hash). Teste: usuários 1 a 6, senha 12
 
 ## V1.0
 Cortes: APK com buffer adaptativo (40 a 200 ms) e servidor reenviando o pacote anterior. Identidade StageReturn (logo, ícone, cores, nomes). Sem teste em Windows/Android. Pendente do documento: barra superior e inferior, medidores LED, mute/master geral, tema claro, painel de configurações do app.
+
+## V1.1
+APK: entrada somente com IP e PIN (sem usuário e senha); botão de login removido do PC. APK não compilado nem testado aqui.
