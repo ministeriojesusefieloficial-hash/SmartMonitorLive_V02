@@ -45,3 +45,9 @@ Diagnóstico: botão "Gravar 20 s" no PC (som capturado) e no APK (som entregue 
 
 ## V1.6
 PC: entrada "Som do computador (captura direta)" via WASAPI loopback (PyAudioWPatch), para evitar a Mixagem estéreo. Exige saída do Windows em 48000 Hz. Não testada em Windows.
+
+## V1.7
+APK: fader só responde ao toque no botão; novo layout (logo, painel do canal, escala em dB, medidor de LEDs, volume em destaque, Gravar e Trocar PIN dentro de Ajustes). Não testado em aparelho.
+
+## V1.8
+APK: áudio continua em segundo plano e com a tela apagada (serviço em primeiro plano com notificação); para em Desconectar ou ao fechar o app. Não testado em aparelho.
