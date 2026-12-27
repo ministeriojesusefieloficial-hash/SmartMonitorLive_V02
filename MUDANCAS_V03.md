@@ -51,3 +51,9 @@ APK: fader só responde ao toque no botão; novo layout (logo, painel do canal, 
 
 ## V1.8
 APK: áudio continua em segundo plano e com a tela apagada (serviço em primeiro plano com notificação); para em Desconectar ou ao fechar o app. Não testado em aparelho.
+
+## V1.9
+Nova interface do PC (ui.py): canais em toda a largura, faders metálicos, medidores segmentados, ícones, cabeçalho de status, painéis pela barra inferior. Conferida em tela virtual Linux (1366x710), não no Windows. fader.py foi removido.
+
+## V2.0
+PC: layout conforme a referência, um fader por canal, master geral real (nível, mudo, trava), painéis laterais. APK: filas menores para reduzir atraso e mostra a fila em ms. Não testado em aparelhos.

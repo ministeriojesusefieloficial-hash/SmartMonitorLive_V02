@@ -14,10 +14,11 @@ public class MainActivity extends Activity {
     private static final int BG=0xff080c12,INK=0xffe8eff8,SECOND=0xffa4b3c8,ACCENT=0xff00c8f0;
     private Receiver receiver; private WifiManager.WifiLock wifiLock;
     private SharedPreferences pref; private TextView status; private Button connect;
-    private boolean resume; private float level=.15f; private boolean muted; private int generation;
+    private float level=.15f; private boolean muted; private int generation;
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        if(android.os.Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         pref=getPreferences(0); level=pref.getFloat("level",.15f);
         if(pref.getString("pin","").length()==6)player(); else login("");
@@ -47,20 +48,35 @@ public class MainActivity extends Activity {
             player();
         });
     }
+    private android.graphics.drawable.GradientDrawable box(int color,int stroke){
+        android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);g.setCornerRadius(dp(14));g.setStroke(dp(1),stroke);return g;
+    }
+    private Button styled(LinearLayout p,String label,float weight){
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(INK);b.setTextSize(16);b.setBackground(box(0xff151c24,0xff1f6f9a));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(weight>0?0:-1,dp(56),weight);lp.setMargins(dp(4),dp(5),dp(4),dp(5));p.addView(b,lp);return b;
+    }
     private void player(){
-        LinearLayout r=screen();
-        text(r,pref.getString("name","Meu retorno"),26,INK);status=text(r,"Desconectado",15,ACCENT);
+        LinearLayout r=screen();r.setPadding(dp(14),dp(30),dp(14),dp(14));
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);logo.setAdjustViewBounds(true);r.addView(logo,new LinearLayout.LayoutParams(-1,dp(72)));
+        LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(12),dp(6),dp(12),dp(6));card.setBackground(box(0xff10151d,0xff25415a));r.addView(card,new LinearLayout.LayoutParams(-1,-2));
+        text(card,pref.getString("name","Meu retorno"),22,INK);status=text(card,"Desconectado",13,ACCENT);
         r.addView(new Fader(this),new LinearLayout.LayoutParams(-1,0,1));
-        Button mute=button(r,muted?"Ativar som":"Silenciar");mute.setOnClickListener(v->{muted=!muted;mute.setText(muted?"Ativar som":"Silenciar");apply();});
-        connect=button(r,"Conectar");connect.setOnClickListener(v->{if(receiver==null)start();else stop("Desconectado");});
-        Button record=button(r,"Gravar 20 s");record.setOnClickListener(v->{
-            if(receiver==null){status.setText("Conecte antes de gravar.");return;}
-            record.setEnabled(false);record.setText("Gravando…");
-            receiver.record(pcm->{String result=save(pcm);runOnUiThread(()->{record.setEnabled(true);record.setText("Gravar 20 s");new android.app.AlertDialog.Builder(this).setMessage(result).setPositiveButton("OK",null).show();});});
-        });
-        button(r,"Ajustes de conexão").setOnClickListener(v->settings());
-        button(r,"Trocar PIN").setOnClickListener(v->{stop("");pref.edit().remove("pin").apply();login("");});
+        Button mute=styled(r,muted?"Reativar áudio":"Silenciar",0);if(muted)mute.setBackground(box(0xff7f1d1d,0xffef4444));
+        mute.setOnClickListener(v->{muted=!muted;mute.setText(muted?"Reativar áudio":"Silenciar");mute.setBackground(muted?box(0xff7f1d1d,0xffef4444):box(0xff151c24,0xff1f6f9a));apply();});
+        LinearLayout row=new LinearLayout(this);r.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        connect=styled(row,"Conectar",1);connect.setOnClickListener(v->{if(receiver==null)start();else stop("Desconectado");});
+        styled(row,"Ajustes",1).setOnClickListener(v->menu());
         start();
+    }
+    private void menu(){
+        new android.app.AlertDialog.Builder(this).setTitle("Ajustes").setItems(new String[]{"Buffer de rede","Gravar 20 s","Trocar PIN"},(d,i)->{
+            if(i==0)settings();
+            else if(i==2){stop("");pref.edit().remove("pin").apply();login("");}
+            else if(receiver==null)status.setText("Conecte antes de gravar.");
+            else{Toast.makeText(this,"Gravando 20 s…",Toast.LENGTH_LONG).show();
+                receiver.record(pcm->{String result=save(pcm);runOnUiThread(()->Toast.makeText(this,result,Toast.LENGTH_LONG).show());});}
+        }).show();
     }
     private void apply(){if(receiver!=null)receiver.setVolume(muted?0:level);}
     private void start(){
@@ -71,12 +87,14 @@ public class MainActivity extends Activity {
         final int id=++generation;
         receiver=new Receiver(pref.getString("ip",""),pref.getString("pin",""),"Celular",(s,q,c,n,a)->runOnUiThread(()->{
             if(id!=generation)return;
-            status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Trocar PIN e confira o número.":s+"\nCortes: "+c+" • buffer "+a+" ms");
+            status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Trocar PIN e confira o número.":s+"\nCortes: "+c+" • buffer "+a+" ms • fila "+Math.round(q)+" ms");
             if(s.startsWith("Falha"))stop(s);
         }));
+        startForegroundService(new android.content.Intent(this,PlayService.class));
         receiver.setBuffer(pref.getInt("buffer",40));apply();receiver.start();connect.setText("Desconectar");status.setText("Conectando…");
     }
     private void stop(String s){
+        stopService(new android.content.Intent(this,PlayService.class));
         generation++;if(receiver!=null){receiver.close();receiver=null;}
         if(wifiLock!=null){try{if(wifiLock.isHeld())wifiLock.release();}catch(Exception ignored){}wifiLock=null;}
         if(connect!=null)connect.setText("Conectar");if(status!=null)status.setText(s);
@@ -105,28 +123,57 @@ public class MainActivity extends Activity {
             .setSingleChoiceItems(names,current,(d,i)->{pref.edit().putInt("buffer",values[i]).apply();if(receiver!=null)receiver.setBuffer(values[i]);d.dismiss();})
             .setNegativeButton("Fechar",null).show();
     }
-    // Volta a ouvir sozinho quando o app é reaberto.
-    @Override protected void onStop(){super.onStop();if(receiver!=null){resume=true;stop("Desconectado • tela fechada");}}
-    @Override protected void onRestart(){super.onRestart();if(resume&&receiver==null){resume=false;start();}}
+    // O som continua ao trocar de app; só para em Desconectar ou quando o app é fechado.
+    @Override protected void onDestroy(){stop("");super.onDestroy();}
+    @Override public void onBackPressed(){if(receiver!=null)moveTaskToBack(true);else super.onBackPressed();}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
 
-    /** Fader vertical longo: arraste para ajustar o volume. */
+    /** Fader de mesa: só responde quando o toque começa sobre o botão. */
     private final class Fader extends View {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean dragging; private float grab,meter;
         Fader(Context c){super(c);}
+        private float top(){return dp(44);}
+        private float bottom(){return getHeight()-dp(44);}
+        private float y(float v){return bottom()-(bottom()-top())*v;}
+        private void box(Canvas c,float l,float t,float r,float b,int color){p.setColor(color);c.drawRoundRect(l,t,r,b,dp(6),dp(6),p);}
         @Override protected void onDraw(Canvas c){
-            float x=getWidth()/2f,top=dp(50),bottom=getHeight()-dp(50),y=bottom-(bottom-top)*level;
-            p.setColor(0xff05090e);c.drawRoundRect(x-dp(5),top,x+dp(5),bottom,dp(5),dp(5),p);
-            p.setColor(ACCENT);c.drawRect(x-dp(3),y,x+dp(3),bottom,p);
-            p.setColor(0xffcfd8e3);c.drawRoundRect(x-dp(40),y-dp(30),x+dp(40),y+dp(30),dp(9),dp(9),p);
-            p.setColor(ACCENT);c.drawRect(x-dp(36),y-dp(3),x+dp(36),y+dp(3),p);
-            p.setColor(INK);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(18));c.drawText(Math.round(level*100)+"%",x,getHeight()-dp(4),p);
+            float x=getWidth()/2f,y=y(level);
+            // Escala em dB
+            p.setTextSize(dp(12));p.setTextAlign(Paint.Align.RIGHT);
+            float[] marks={1f,.63f,.40f,.22f,.06f,0f};String[] names={"0","-4","-8","-13","-24","-∞"};
+            for(int i=0;i<marks.length;i++){p.setColor(SECOND);c.drawText(names[i],x-dp(56),y(marks[i])+dp(4),p);p.setColor(0xff334155);c.drawRect(x-dp(50),y(marks[i]),x-dp(16),y(marks[i])+dp(1),p);}
+            box(c,x-dp(7),top(),x+dp(7),bottom(),0xff05080d);box(c,x-dp(4),y,x+dp(4),bottom(),ACCENT);
+            // Botão metálico
+            p.setShader(new LinearGradient(0,y-dp(38),0,y+dp(38),new int[]{0xfff5f7fa,0xff8b97a8,0xffdfe5ec,0xff6b7686},null,Shader.TileMode.CLAMP));
+            c.drawRoundRect(x-dp(34),y-dp(38),x+dp(34),y+dp(38),dp(9),dp(9),p);p.setShader(null);
+            p.setColor(0x66000000);for(int k=1;k<4;k++){c.drawRect(x-dp(28),y-dp(8+k*7),x+dp(28),y-dp(7+k*7),p);c.drawRect(x-dp(28),y+dp(7+k*7),x+dp(28),y+dp(8+k*7),p);}
+            box(c,x-dp(32),y-dp(3),x+dp(32),y+dp(3),ACCENT);
+            // Medidor de LEDs com o sinal recebido
+            float now=receiver==null?0:receiver.peak;meter=Math.max(now,meter*.85f);
+            float db=meter>0?(float)(20*Math.log10(meter)):-60;int lit=Math.round((db+48)/48*20);
+            float left=dp(14),step=(bottom()-top())/20;
+            for(int i=0;i<20;i++){int color=i>=18?0xffef4444:i>=14?0xfffacc15:0xff22c55e;
+                box(c,left,bottom()-(i+1)*step+dp(2),left+dp(20),bottom()-i*step,i<lit?color:0xff17202b);}
+            p.setTextAlign(Paint.Align.CENTER);p.setColor(SECOND);p.setTextSize(dp(11));c.drawText("SINAL",left+dp(10),bottom()+dp(18),p);
+            float bx=getWidth()-dp(48),mid=(top()+bottom())/2;
+            box(c,bx-dp(42),mid-dp(36),bx+dp(42),mid+dp(36),0xff151c24);
+            p.setColor(INK);p.setTextSize(dp(12));c.drawText("Volume",bx,mid-dp(14),p);
+            p.setColor(ACCENT);p.setTextSize(dp(28));c.drawText(Math.round(level*100)+"%",bx,mid+dp(22),p);
+            postInvalidateDelayed(80);
         }
         @Override public boolean onTouchEvent(MotionEvent e){
-            float top=dp(50),bottom=getHeight()-dp(50);
-            level=Math.max(0,Math.min(1,(bottom-e.getY())/(bottom-top)));apply();invalidate();
-            if(e.getAction()==MotionEvent.ACTION_UP)pref.edit().putFloat("level",level).apply();
-            return true;
+            float x=getWidth()/2f,y=y(level);
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    dragging=Math.abs(e.getX()-x)<=dp(42)&&Math.abs(e.getY()-y)<=dp(46);
+                    grab=e.getY()-y;return dragging;
+                case MotionEvent.ACTION_MOVE:
+                    if(dragging){level=Math.max(0,Math.min(1,(bottom()-(e.getY()-grab))/(bottom()-top())));apply();invalidate();}
+                    return true;
+                default:
+                    dragging=false;pref.edit().putFloat("level",level).apply();return true;
+            }
         }
     }
 }

@@ -8,11 +8,13 @@ import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 import socket, threading, time, math, array
 import sounddevice as sd
-from fader import Fader
+import base64,io
+from PIL import Image,ImageTk
+from ui import MasterStrip,section,ChannelStrip,CustomButton,Toggle,StatusHeader,F,BG,INK,DIM,CY,GREEN
 from loopback import Loopback,NAME as DIRETO
 from marca import LOGO,ICONE
 from engine import Hub,RATE,ROUTES
-from mixer import new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,load_users,set_user,FREQ
+from mixer import Slot,new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,load_users,set_user,FREQ
 
 def high_priority():
     """Windows: prioridade alta para reduzir falhas quando o PC está ocupado."""
@@ -35,52 +37,65 @@ def ip_addresses():
 
 class App:
     def __init__(self,root):
-        self.root=root; self.root.title("StageReturn Pro"); self.root.geometry("1280x700");self.root.minsize(900,600)
+        self.root=root; self.root.title("StageReturn Pro"); self.root.geometry("1280x700");self.root.minsize(1100,620)
         self.hub=None; self.stream=None; self.tone_stop=None; self.devices={}
         self.scenes=load_scenes(); self.scene=tk.StringVar(value=next(iter(self.scenes))); self.slots=apply_pairing(new_slots(self.scenes[self.scene.get()]));self.widgets=[]
         self.root.configure(bg="#000000")
         style=ttk.Style(); style.theme_use("clam")
-        style.configure("TFrame",background="#000000");style.configure("TLabel",background="#000000",foreground="#e8eff8",font=("Segoe UI",10))
-        style.configure("Title.TLabel",font=("Segoe UI",22,"bold"),foreground="#58ddcc")
-        style.configure("TCheckbutton",background="#000000",foreground="#e8eff8")
-        style.configure("TButton",padding=6);style.configure("TCombobox",padding=3)
-        f=ttk.Frame(root,padding=17);f.pack(fill="both",expand=True)
-        self.logo=tk.PhotoImage(data=LOGO);self.icon=tk.PhotoImage(data=ICONE);self.root.iconphoto(True,self.icon)
-        tk.Label(f,image=self.logo,bg="#000000",bd=0).pack(anchor="w")
-        body=ttk.Frame(f);body.pack(fill="both",expand=True,pady=(6,0))
-        self.mixer=ttk.Frame(body);self.mixer.pack(side="left",fill="y")
-        side=ttk.Frame(body,padding=(16,0));side.pack(side="left",fill="both",expand=True)
-        def title(t):ttk.Label(side,text=t,foreground="#00c8f0",font=("Segoe UI",10,"bold")).pack(anchor="w",pady=(10,3))
-        def line():
-            r=ttk.Frame(side);r.pack(fill="x",pady=2);return r
-        title("ENTRADA DE ÁUDIO")
-        self.dev=ttk.Combobox(side,state="readonly",width=36);self.dev.pack(fill="x")
-        r=line();ttk.Button(r,text="Atualizar",command=self.refresh).pack(side="left")
-        ttk.Label(r,text="  Buffer ").pack(side="left")
-        self.buf=ttk.Combobox(r,state="readonly",values=[0,64,96,128,192,256,512],width=6);self.buf.set("256");self.buf.pack(side="left")
-        self.excl=tk.BooleanVar(value=False);ttk.Checkbutton(side,text="WASAPI exclusivo",variable=self.excl).pack(anchor="w")
-        r=line()
-        self.mono=tk.BooleanVar(value=False);ttk.Checkbutton(r,text="Mono",variable=self.mono,command=self.layout).pack(side="left")
-        self.split=tk.BooleanVar(value=True);ttk.Checkbutton(r,text="Separar canais 1/2",variable=self.split,command=self.layout).pack(side="left",padx=10)
+        style.configure("TFrame",background=BG);style.configure("TLabel",background=BG,foreground=INK,font=F(13))
+        style.configure("Title.TLabel",font=F(24,True),foreground=CY)
+        style.configure("TButton",padding=7,background="#151c24",foreground=INK,bordercolor="#1c3a55",lightcolor="#26303e",darkcolor="#0c121b")
+        style.map("TButton",background=[("active","#123456")])
+        style.configure("TCombobox",padding=3,fieldbackground="#101a27",background="#151c24",foreground=INK,arrowcolor=CY,bordercolor="#1c3a55",lightcolor="#1c3a55",darkcolor="#1c3a55")
+        style.map("TCombobox",fieldbackground=[("readonly","#101a27")],foreground=[("readonly",INK)])
+        root.option_add("*TCombobox*Listbox.background","#101a27");root.option_add("*TCombobox*Listbox.foreground",INK)
+        self.icon=tk.PhotoImage(data=ICONE);self.root.iconphoto(True,self.icon)
+        self.logo=ImageTk.PhotoImage(Image.open(io.BytesIO(base64.b64decode(LOGO))).resize((230,77),Image.LANCZOS))
+        self.header=StatusHeader(root,self.logo);self.header.pack(fill="x",padx=10,pady=(6,0))
+        bar=tk.Frame(root,bg=BG);bar.pack(side="bottom",fill="x",padx=10,pady=(0,8))
+        side=tk.Frame(root,bg=BG,width=300);side.pack(side="right",fill="y",padx=(0,8),pady=(2,8));side.pack_propagate(False)
+        self.master=MasterStrip(side,Slot);self.master.pack(fill="both",expand=True,pady=(6,0))
+        self.mixer=tk.Frame(root,bg=BG);self.mixer.pack(fill="both",expand=True,padx=8,pady=8)
+        self.panels={}
+        def panel(name,title):
+            win=tk.Toplevel(root);win.withdraw();win.title(title);win.configure(bg=BG);win.resizable(False,False)
+            win.protocol("WM_DELETE_WINDOW",win.withdraw);self.panels[name]=win
+            f=ttk.Frame(win,padding=16);f.pack(fill="both",expand=True);ttk.Label(f,text=title,style="Title.TLabel").pack(anchor="w",pady=(0,8));return f
+        def show(name):
+            win=self.panels[name];win.deiconify();win.lift()
+        g=section(side,"ENTRADA DE ÁUDIO")
+        self.dev=ttk.Combobox(g,state="readonly",width=30);self.dev.pack(fill="x",pady=3)
         self.dev.bind("<<ComboboxSelected>>",lambda e:self.layout())
+        r=tk.Frame(g,bg="#0b121c");r.pack(fill="x")
+        tk.Label(r,text="Buffer",bg="#0b121c",fg=INK,font=F(12)).pack(side="left")
+        self.buf=ttk.Combobox(r,state="readonly",values=[0,64,96,128,192,256,512],width=5);self.buf.set("256");self.buf.pack(side="left",padx=5)
+        CustomButton(r,"Ajustes",lambda:show("in"),w=80,h=28,bg="#0b121c").pack(side="right")
+        CustomButton(r,"Atualizar",self.refresh,w=80,h=28,bg="#0b121c").pack(side="right",padx=4)
+        g=section(side,"TRANSMISSÃO");r=tk.Frame(g,bg="#0b121c");r.pack(fill="x")
+        self.start_btn=CustomButton(r,"▶  Iniciar",lambda:self.start(False),w=130,h=34,tone="green",bg="#0b121c");self.start_btn.pack(side="left")
+        self.stop_btn=CustomButton(r,"■  Parar",self.stop,w=130,h=34,bg="#0b121c");self.stop_btn.pack(side="right");self.stop_btn.configure(state="disabled")
+        g=section(side,"CENAS");r=tk.Frame(g,bg="#0b121c");r.pack(fill="x")
+        self.scene_box=ttk.Combobox(r,textvariable=self.scene,values=list(self.scenes),width=12);self.scene_box.pack(side="left")
+        CustomButton(r,"Carregar",self.load_scene,w=76,h=28,bg="#0b121c").pack(side="right")
+        CustomButton(r,"Salvar",self.save_scene,w=64,h=28,bg="#0b121c").pack(side="right",padx=4)
+        g=section(side,"DIAGNÓSTICO");self.short=tk.Label(g,text="Servidor parado",bg="#0b121c",fg=INK,font=F(12));self.short.pack(anchor="w")
+        f=panel("in","Ajustes de entrada")
+        self.excl=tk.BooleanVar(value=False);self.mono=tk.BooleanVar(value=False);self.split=tk.BooleanVar(value=False)
+        for text,var,cmd in (("WASAPI exclusivo",self.excl,None),("Mono",self.mono,self.layout)):
+            Toggle(f,text,var,cmd).pack(anchor="w",pady=2)
         self.gain=1.0
-        tk.Scale(side,from_=0,to=18,orient="horizontal",label="Ganho de entrada (dB)",bg="#000000",fg="#e8eff8",troughcolor="#2a3340",highlightthickness=0,command=lambda v:setattr(self,"gain",10**(float(v)/20))).pack(fill="x",pady=4)
-        title("TRANSMISSÃO")
-        r=line()
-        self.start_btn=ttk.Button(r,text="Iniciar",command=lambda:self.start(False));self.start_btn.pack(side="left")
-        self.demo_btn=ttk.Button(r,text="Teste",command=lambda:self.start(True));self.demo_btn.pack(side="left",padx=6)
-        self.stop_btn=ttk.Button(r,text="Parar",command=self.stop,state="disabled");self.stop_btn.pack(side="left")
-        self.info=ttk.Label(side,text="Servidor parado",wraplength=300);self.info.pack(anchor="w",pady=3)
-        self.diag=ttk.Label(side,text="Escolha uma entrada ou o teste.",wraplength=300);self.diag.pack(anchor="w")
-        title("CENAS")
-        self.scene_box=ttk.Combobox(side,textvariable=self.scene,values=list(self.scenes),width=22);self.scene_box.pack(anchor="w")
-        r=line();ttk.Button(r,text="Salvar",command=self.save_scene).pack(side="left")
-        ttk.Button(r,text="Carregar",command=self.load_scene).pack(side="left",padx=6)
-        ttk.Button(side,text="Diagnóstico / dicas",command=self.tips).pack(anchor="w",pady=8)
+        tk.Scale(f,from_=0,to=18,orient="horizontal",label="Ganho de entrada (dB)",bg=BG,fg=INK,troughcolor="#101a27",activebackground=CY,sliderrelief="flat",highlightthickness=0,command=lambda v:setattr(self,"gain",10**(float(v)/20))).pack(fill="x",pady=4)
+        f=panel("diag","Diagnóstico")
+        self.info=ttk.Label(f,text="Servidor parado",wraplength=420);self.info.pack(anchor="w",pady=3)
+        self.diag=ttk.Label(f,text="Escolha uma entrada ou o teste.",wraplength=420);self.diag.pack(anchor="w",pady=3)
+        self.stats=ttk.Label(f,text="Use fone com fio.",wraplength=420);self.stats.pack(anchor="w",pady=3)
+        CustomButton(f,"Dicas",self.tips,w=200).pack(anchor="w",pady=6)
+        for text,name in (("⚙  Entradas","in"),("▤  Diagnóstico","diag")):
+            CustomButton(bar,text,lambda n=name:show(n),w=128).pack(side="left",padx=(0,6))
         self.rec=None
-        self.rec_btn=ttk.Button(side,text="Gravar 20 s",command=self.record);self.rec_btn.pack(anchor="w")
+        self.rec_btn=CustomButton(bar,"●  Gravar 20 s",self.record,w=140);self.rec_btn.pack(side="left")
+        self.demo_btn=CustomButton(bar,"♪  Teste",lambda:self.start(True),w=128);self.demo_btn.pack(side="left",padx=6)
         self.draw_channels()
-        self.stats=ttk.Label(side,text="Use fone com fio.",wraplength=300);self.stats.pack(anchor="w",pady=6)
         self.refresh();root.protocol("WM_DELETE_WINDOW",self.close);self.tick()
         try:root.state("zoomed")
         except tk.TclError:pass
@@ -116,35 +131,15 @@ class App:
         except Exception:return 1
     def layout(self):
         if not self.hub:self.draw_channels()
-    def sync_faders(self):
-        for sc,slot,key in self.faders:
-            if sc.get()!=getattr(slot,key):sc.set(getattr(slot,key))
-        self.after_id=self.faders[0][0].after(500,self.sync_faders) if self.faders else None
     def draw_channels(self):
-        if getattr(self,"after_id",None):self.faders[0][0].after_cancel(self.after_id);self.after_id=None
-        self.faders=[]
         split=self.split.get() and self.channels()==2
         for w in self.mixer.winfo_children():w.destroy()
-        self.widgets=[]
+        self.widgets=[];self.mixer.rowconfigure(0,weight=1)
         for i,s in enumerate(self.slots):
-            card=tk.Frame(self.mixer,bg="#10141b",highlightthickness=1,highlightbackground="#34465b",padx=5,pady=6)
-            card.grid(row=0,column=i,sticky="nsew",padx=2);self.mixer.rowconfigure(0,weight=1)
-            name=tk.StringVar(value=s.name);entry=tk.Entry(card,textvariable=name,bg="#000000",fg="#e8eff8",insertbackground="#e8eff8",relief="flat",justify="center",width=11);entry.pack(fill="x",pady=(0,6))
-            name.trace_add("write",lambda *_,slot=s,var=name:slot.update(name=var.get()))
-            pair=tk.Button(card,text="○ Desconectado",bg="#34465b",fg="#e8eff8",activebackground="#416078",relief="flat",command=lambda slot=s:self.pair(slot));pair.pack(fill="x",pady=3)
-            route=ttk.Combobox(card,state="readonly",values=ROUTES,width=11);route.set(ROUTES[s.route]);route.pack(fill="x",pady=5);route.bind("<<ComboboxSelected>>",lambda e,slot=s,r=route:slot.update(route=ROUTES.index(r.get())))
             s.split=split
-            center=tk.Frame(card,bg="#10141b");center.pack(fill="both",expand=True,pady=6)
-            meter=tk.Canvas(center,bg="#000000",width=10,height=200,highlightthickness=0);meter.pack(side="left",fill="y",padx=(0,3))
-            for key,txt,cor in (("vol_a","INST","#ffb65c"),("vol_b","VOZ","#c48cff")) if split else ():
-                sc=Fader(center,getattr(s,key),txt,cor,width=46,command=lambda v,slot=s,k=key:slot.update(**{k:v}));sc.pack(side="left",fill="y",expand=True);self.faders.append((sc,s,key))
-                if len(self.faders)==1:self.after_id=sc.after(500,self.sync_faders)
-            Fader(center,s.volume,"MASTER",width=46 if split else 62,command=lambda v,slot=s:slot.update(volume=v)).pack(side="left",fill="y",expand=True)
-            pct=tk.Label(card,text=f"{s.volume}%",bg="#10141b",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack()
-            btn=tk.Button(card,text="MUDO",bg="#913e4b" if s.mute else "#34465b",fg="white",relief="flat");btn.configure(command=lambda slot=s,b=btn:(slot.update(mute=not slot.mute),b.configure(bg="#913e4b" if slot.mute else "#34465b")));btn.pack(fill="x",pady=3)
-            ttk.Button(card,text="EQ",width=6,command=lambda slot=s:self.equalizer(slot)).pack(fill="x",pady=3)
-            status=tk.Label(card,text="Sem medição",bg="#10141b",fg="#a4b3c8",font=("Segoe UI",9),wraplength=100,justify="center");status.pack(pady=5)
-            self.widgets.append((s,pair,meter,pct,status))
+            strip=ChannelStrip(self.mixer,i,s,split,None,self.pair,self.equalizer)
+            strip.grid(row=0,column=i,sticky="nsew",padx=4);self.mixer.columnconfigure(i,weight=1,uniform="c")
+            self.widgets.append(strip)
     def edit_user(self,i):
         user=simpledialog.askstring("Login do canal","Usuário:",initialvalue=load_users()[str(i)][0],parent=self.root)
         if user is None:return
@@ -255,22 +250,25 @@ class App:
             deadline+=.005; stop.wait(max(0,deadline-time.perf_counter()))
             if time.perf_counter()-deadline>.05: deadline=time.perf_counter()
     def tick(self):
-        for slot,btn,meter,pct,status in self.widgets:
-            peers=self.hub.slot_status(slot) if self.hub else []
-            btn.configure(text="● Conectado" if peers else "○ Desconectado",bg="#16735f" if peers else "#34465b")
-            pct.configure(text=f"{slot.volume}%")
-            meter.delete("all");h=max(1,meter.winfo_height());w=max(1,meter.winfo_width())
-            p=slot.peak if peers else 0;db=20*math.log10(max(1,p)/32768);level=max(0,min(1,(db+60)/60))
-            meter.create_rectangle(1,h*(1-level),w-1,h,fill="#58ddcc" if level<.90 else "#ffb65c",outline="")
+        users=0;rtts=[]
+        for strip in self.widgets:
+            slot=strip.slot;peers=self.hub.slot_status(slot) if self.hub else []
+            level=0;state=(False,"Desconectado","Toque aqui para parear")
             if peers:
-                n,kind,rtt,q,cuts=peers[0]
-                label=f"{kind} • {grade_rtt(rtt)}"
-                if rtt is not None:label+=f" {rtt:.1f} ms RTT"
-                if q is not None:label+=f"\nFila {q:.0f} ms • cortes {cuts}"
-                status.configure(text=label)
-            else:status.configure(text="Sem conexão")
-        if self.hub:self.stats.configure(text=f"Captura: {self.hub.audio.qsize()} blocos em fila | descartes {self.hub.drops} | avisos do driver {self.hub.capture_flags} • RTT ≠ atraso real")
-        self.root.after(350,self.tick)
+                n,kind,rtt,q,cuts=peers[0];users+=1
+                if rtt is not None:rtts.append(rtt)
+                db=20*math.log10(max(1,slot.peak)/32768);level=max(0,min(1,(db+48)/48))
+                state=(True,"Conectado",f"{kind} • RTT {rtt:.0f} ms" if rtt is not None else kind)
+            strip.refresh(state,level)
+        peak=max((w.slot.peak for w in self.widgets if self.hub and self.hub.slot_status(w.slot)),default=0)
+        self.master.refresh(max(0,min(1,(20*math.log10(max(1,peak)/32768)+48)/48)))
+        self.short.configure(text=f"Descartes: {self.hub.drops}  •  Avisos: {self.hub.capture_flags}" if self.hub else "Servidor parado")
+        ip=ip_addresses()[0] if self.hub else "—"
+        self.header.show([("Servidor ONLINE" if self.hub else "Servidor OFFLINE",f"IP: {ip}  •  Porta 8765",GREEN if self.hub else DIM),
+            ("Áudio 48 kHz / 16 bits",f"Buffer: {self.buf.get()} amostras",INK),
+            (f"Usuários: {users} / {len(self.widgets)}",f"RTT médio: {sum(rtts)/len(rtts):.0f} ms" if rtts else "RTT médio: —",INK)])
+        if self.hub:self.stats.configure(text=f"Captura: {self.hub.audio.qsize()} blocos em fila | descartes {self.hub.drops} | avisos do driver {self.hub.capture_flags}")
+        self.root.after(120,self.tick)
     def stop(self):
         if self.tone_stop:self.tone_stop.set();self.tone_stop=None
         if self.stream:

@@ -23,6 +23,7 @@ final class Receiver implements AutoCloseable {
     private volatile long rtt=-1;
     private Thread network,playback;
     interface Recorded { void done(byte[] pcm); }
+    volatile float peak;
     private volatile java.io.ByteArrayOutputStream rec; private volatile Recorded recorded;
     void record(Recorded r){recorded=r;rec=new java.io.ByteArrayOutputStream();}
     private long expected=-1;
@@ -89,7 +90,7 @@ final class Receiver implements AutoCloseable {
                     if(!primed&&queue.size()>=target){expected=queue.firstKey();primed=true;}
                     if(primed){
                         // Excesso pequeno: descarta 1 pacote (5 ms) a cada 100 ms; só corta em bloco se acumular muito.
-                        if(queue.size()>target+20){
+                        if(queue.size()>target+8){
                             while(queue.size()>target){queue.pollFirstEntry();cuts++;}
                             expected=queue.firstKey();
                         }else if(queue.size()>target+4){
@@ -104,6 +105,7 @@ final class Receiver implements AutoCloseable {
                         }
                     }
                 }
+                int top=0;for(int i=1;i<out.length;i+=8){int v=Math.abs((short)((out[i]<<8)|(out[i-1]&255)));if(v>top)top=v;}peak=top/32768f;
                 java.io.ByteArrayOutputStream take=rec;
                 if(take!=null){take.write(out,0,out.length);if(take.size()>=48000*4*20){rec=null;recorded.done(take.toByteArray());}}
                 int off=0;
@@ -116,7 +118,7 @@ final class Receiver implements AutoCloseable {
                 if(now-report>400){report=now;
                     // Saída do aparelho ficou sem áudio: não aparece em "Cortes". Aumenta a reserva em 10 ms.
                     int u=t.getUnderrunCount();
-                    if(u>underruns){underruns=u;t.setBufferSizeInFrames(Math.min(t.getBufferCapacityInFrames(),t.getBufferSizeInFrames()+480));}
+                    if(u>underruns){underruns=u;t.setBufferSizeInFrames(Math.min(Math.min(3840,t.getBufferCapacityInFrames()),t.getBufferSizeInFrames()+480));}
                     String out2="\nFalhas de saída: "+u+" • saída "+t.getBufferSizeInFrames()*1000/48000+" ms";listener.status(lastPacket!=0&&now-lastPacket<350?"Recebendo • "+(rtt<0?"RTT pendente":((rtt<=6?"rede ótima":rtt<=18?"rede boa":rtt<=35?"rede instável":"rede ruim")+" • "+rtt+" ms RTT"))+out2:"Aguardando áudio / confira PIN"+out2,queuedMs(),cuts,received,effective());}
             }
         }catch(Exception e){if(running){running=false;listener.status("Falha de áudio: "+e.getMessage(),0,cuts,received,0);}}

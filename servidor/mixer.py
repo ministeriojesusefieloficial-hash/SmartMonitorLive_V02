@@ -31,6 +31,7 @@ class Slot:
     eq:list=field(default_factory=lambda:[0]*5)
     token:str=field(default_factory=lambda:secrets.token_urlsafe(18))
     pin:str=field(default_factory=lambda:f"{secrets.randbelow(1000000):06d}")
+    master=1.0; master_mute=False  # master geral, comum a todos os retornos
     peak:int=0
     clipped:int=0
     lock:object=field(default_factory=threading.RLock,repr=False)
@@ -64,7 +65,7 @@ class Slot:
                 ga,gb=(np.linspace(o,n,len(x)) for o,n in zip(self._last_ab,ab))
                 x[:]=(x[:,0]*ga+x[:,1]*gb)[:,None]; self._last_ab=ab
             if len(self._sos):x,self._zi=sosfilt(self._sos,x,axis=0,zi=self._zi)
-            g=0 if self.mute else self.volume/100
+            g=0 if self.mute or Slot.master_mute else self.volume/100*Slot.master
             # Ramp to avoid abrupt volume changes; hard digital ceiling (not SPL protection).
             if g!=self._last_gain:x*=np.linspace(self._last_gain,g,len(x))[:,None]
             else:x*=g
