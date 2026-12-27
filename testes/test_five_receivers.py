@@ -15,7 +15,9 @@ class FiveReceivers(unittest.TestCase):
                 self.assertEqual(s.recvfrom(32)[0],b"OK")
             def reader(i,s):
                 while len(result[i])<500:
-                    try: result[i].append(decode(s.recvfrom(1024)[0])[0])
+                    try:
+                        seq=decode(s.recvfrom(1024)[0])[0]
+                        if seq not in result[i]: result[i].append(seq)  # ignora o reenvio
                     except socket.timeout: break
             for i,s in enumerate(sockets):
                 t=threading.Thread(target=reader,args=(i,s));t.start();threads.append(t)

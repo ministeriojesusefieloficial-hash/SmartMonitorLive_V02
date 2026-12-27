@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
-    private static final int BG=0xff101823,INK=0xffe8eff8,SECOND=0xffa4b3c8,ACCENT=0xff50ddc2;
+    private static final int BG=0xff080c12,INK=0xffe8eff8,SECOND=0xffa4b3c8,ACCENT=0xff00c8f0;
     private Receiver receiver; private WifiManager.WifiLock wifiLock;
     private SharedPreferences pref; private TextView status; private Button connect;
     private float level=.15f; private boolean muted; private int generation;
@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
 
     private void login(String message){
         LinearLayout r=screen();
-        text(r,"SmartMonitor Live",26,INK);text(r,"Entre com o seu canal",15,SECOND);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);logo.setAdjustViewBounds(true);r.addView(logo,new LinearLayout.LayoutParams(-1,-2));text(r,"Entre com o seu canal",15,SECOND);
         EditText ip=field(r,"IP do computador",pref.getString("ip",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         EditText user=field(r,"Usuário",pref.getString("user",""),InputType.TYPE_CLASS_TEXT);
         EditText pass=field(r,"Senha","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
         final int id=++generation;
         receiver=new Receiver(pref.getString("ip",""),pref.getString("pin",""),pref.getString("name","Músico"),(s,q,c,n,a)->runOnUiThread(()->{
             if(id!=generation)return;
-            status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Sair e entre de novo.":s+"\nCortes: "+c);
+            status.setText(s.startsWith("Aguardando")?"Aguardando áudio. Se persistir, toque em Sair e entre de novo.":s+"\nCortes: "+c+" • buffer "+a+" ms");
             if(s.startsWith("Falha"))stop(s);
         }));
         receiver.setBuffer(40);apply();receiver.start();connect.setText("Desconectar");status.setText("Conectando…");

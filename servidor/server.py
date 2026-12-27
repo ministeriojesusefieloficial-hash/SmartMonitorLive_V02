@@ -6,6 +6,7 @@ from tkinter import ttk,messagebox,simpledialog
 import socket, threading, time, math, array
 import sounddevice as sd
 from fader import Fader
+from marca import LOGO,ICONE
 from engine import Hub,RATE,ROUTES
 from mixer import new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,load_users,set_user,FREQ
 
@@ -30,17 +31,18 @@ def ip_addresses():
 
 class App:
     def __init__(self,root):
-        self.root=root; self.root.title("SmartMonitor Live 0.3 | Mixer Digital"); self.root.geometry("1150x900");self.root.minsize(860,650)
+        self.root=root; self.root.title("StageReturn Pro"); self.root.geometry("1150x900");self.root.minsize(860,650)
         self.hub=None; self.stream=None; self.tone_stop=None; self.devices={}
         self.scenes=load_scenes(); self.scene=tk.StringVar(value=next(iter(self.scenes))); self.slots=apply_pairing(new_slots(self.scenes[self.scene.get()]));self.widgets=[]
-        self.root.configure(bg="#101823")
+        self.root.configure(bg="#080c12")
         style=ttk.Style(); style.theme_use("clam")
-        style.configure("TFrame",background="#101823");style.configure("TLabel",background="#101823",foreground="#e8eff8",font=("Segoe UI",10))
+        style.configure("TFrame",background="#080c12");style.configure("TLabel",background="#080c12",foreground="#e8eff8",font=("Segoe UI",10))
         style.configure("Title.TLabel",font=("Segoe UI",22,"bold"),foreground="#58ddcc")
-        style.configure("TCheckbutton",background="#101823",foreground="#e8eff8")
+        style.configure("TCheckbutton",background="#080c12",foreground="#e8eff8")
         style.configure("TButton",padding=6);style.configure("TCombobox",padding=3)
         f=ttk.Frame(root,padding=17);f.pack(fill="both",expand=True)
-        ttk.Label(f,text="SmartMonitor Live",style="Title.TLabel").pack(anchor="w")
+        self.logo=tk.PhotoImage(data=LOGO);self.icon=tk.PhotoImage(data=ICONE);self.root.iconphoto(True,self.icon)
+        tk.Label(f,image=self.logo,bg="#080c12",bd=0).pack(anchor="w")
         ttk.Label(f,text="Mixer de retornos • PCM 48 kHz • rede local").pack(anchor="w")
         top=ttk.Frame(f);top.pack(fill="x",pady=9)
         ttk.Label(top,text="Entrada USB / interface de áudio").grid(row=0,column=0,sticky="w")
@@ -99,24 +101,24 @@ class App:
         for w in self.mixer.winfo_children():w.destroy()
         self.widgets=[]
         for i,s in enumerate(self.slots):
-            card=tk.Frame(self.mixer,bg="#1b2836",highlightthickness=1,highlightbackground="#34465b",padx=9,pady=10)
+            card=tk.Frame(self.mixer,bg="#151c24",highlightthickness=1,highlightbackground="#34465b",padx=9,pady=10)
             card.grid(row=0,column=i,sticky="nsew",padx=4);self.mixer.columnconfigure(i,weight=1);self.mixer.rowconfigure(0,weight=1)
-            name=tk.StringVar(value=s.name);entry=tk.Entry(card,textvariable=name,bg="#101823",fg="#e8eff8",insertbackground="#e8eff8",relief="flat",justify="center",width=15);entry.pack(fill="x",pady=(0,6))
+            name=tk.StringVar(value=s.name);entry=tk.Entry(card,textvariable=name,bg="#080c12",fg="#e8eff8",insertbackground="#e8eff8",relief="flat",justify="center",width=15);entry.pack(fill="x",pady=(0,6))
             name.trace_add("write",lambda *_,slot=s,var=name:slot.update(name=var.get()))
             pair=tk.Button(card,text="○ Desconectado",bg="#34465b",fg="#e8eff8",activebackground="#416078",relief="flat",command=lambda slot=s:self.pair(slot));pair.pack(fill="x",pady=3)
             route=ttk.Combobox(card,state="readonly",values=ROUTES,width=13);route.set(ROUTES[s.route]);route.pack(fill="x",pady=5);route.bind("<<ComboboxSelected>>",lambda e,slot=s,r=route:slot.update(route=ROUTES.index(r.get())))
             s.split=split
-            center=tk.Frame(card,bg="#1b2836");center.pack(fill="both",expand=True,pady=6)
-            meter=tk.Canvas(center,bg="#101823",width=10,height=200,highlightthickness=0);meter.pack(side="left",fill="y",padx=(0,3))
+            center=tk.Frame(card,bg="#151c24");center.pack(fill="both",expand=True,pady=6)
+            meter=tk.Canvas(center,bg="#080c12",width=10,height=200,highlightthickness=0);meter.pack(side="left",fill="y",padx=(0,3))
             for key,txt,cor in (("vol_a","INST","#ffb65c"),("vol_b","VOZ","#c48cff")) if split else ():
                 sc=Fader(center,getattr(s,key),txt,cor,command=lambda v,slot=s,k=key:slot.update(**{k:v}));sc.pack(side="left",fill="y",expand=True);self.faders.append((sc,s,key))
                 if len(self.faders)==1:self.after_id=sc.after(500,self.sync_faders)
             Fader(center,s.volume,"MASTER",command=lambda v,slot=s:slot.update(volume=v)).pack(side="left",fill="y",expand=True)
-            pct=tk.Label(card,text=f"{s.volume}%",bg="#1b2836",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack()
+            pct=tk.Label(card,text=f"{s.volume}%",bg="#151c24",fg="#58ddcc",font=("Segoe UI",14,"bold"));pct.pack()
             btn=tk.Button(card,text="MUDO",bg="#913e4b" if s.mute else "#34465b",fg="white",relief="flat");btn.configure(command=lambda slot=s,b=btn:(slot.update(mute=not slot.mute),b.configure(bg="#913e4b" if slot.mute else "#34465b")));btn.pack(fill="x",pady=3)
             ttk.Button(card,text="EQ • 5 bandas",command=lambda slot=s:self.equalizer(slot)).pack(fill="x",pady=3)
             ttk.Button(card,text="Login: "+load_users()[str(i)][0],command=lambda n=i:self.edit_user(n)).pack(fill="x",pady=3)
-            status=tk.Label(card,text="Sem medição",bg="#1b2836",fg="#a4b3c8",font=("Segoe UI",9),wraplength=148,justify="center");status.pack(pady=5)
+            status=tk.Label(card,text="Sem medição",bg="#151c24",fg="#a4b3c8",font=("Segoe UI",9),wraplength=148,justify="center");status.pack(pady=5)
             self.widgets.append((s,pair,meter,pct,status))
     def edit_user(self,i):
         user=simpledialog.askstring("Login do canal","Usuário:",initialvalue=load_users()[str(i)][0],parent=self.root)
@@ -128,7 +130,7 @@ class App:
         if self.hub:self.hub.kick(self.slots[i])
         apply_pairing(self.slots,reset=i);self.draw_channels()
     def equalizer(self,slot):
-        win=tk.Toplevel(self.root);win.title("Equalizador — "+slot.name);win.configure(bg="#101823");win.geometry("500x350")
+        win=tk.Toplevel(self.root);win.title("Equalizador — "+slot.name);win.configure(bg="#080c12");win.geometry("500x350")
         f=ttk.Frame(win,padding=14);f.pack(fill="both",expand=True)
         ttk.Label(f,text="EQ independente do retorno",style="Title.TLabel").pack(anchor="w")
         sliders=[]
@@ -136,12 +138,12 @@ class App:
             if len(sliders)==5:slot.update(eq=[v.get() for v in sliders])
         for freq,g in zip(FREQ,slot.eq):
             r=ttk.Frame(f);r.pack(fill="x");ttk.Label(r,text=f"{freq} Hz",width=10).pack(side="left")
-            sc=tk.Scale(r,from_=-12,to=12,resolution=1,orient="horizontal",length=300,bg="#101823",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,command=change);sc.set(g);sc.pack(side="left",fill="x",expand=True);sliders.append(sc)
+            sc=tk.Scale(r,from_=-12,to=12,resolution=1,orient="horizontal",length=300,bg="#080c12",fg="#e8eff8",troughcolor="#34465b",highlightthickness=0,command=change);sc.set(g);sc.pack(side="left",fill="x",expand=True);sliders.append(sc)
         ttk.Button(f,text="Zerar EQ",command=lambda:[sc.set(0) for sc in sliders]).pack(pady=10)
     def pair(self,slot):
         if not self.hub:messagebox.showinfo("Pareamento","Inicie a transmissão ou o teste com sinal baixo.");return
         win=tk.Toplevel(self.root);win.title("Pareamento — "+slot.name);win.geometry("560x720")
-        win.configure(bg="#101823");f=ttk.Frame(win,padding=15);f.pack(fill="both",expand=True)
+        win.configure(bg="#080c12");f=ttk.Frame(win,padding=15);f.pack(fill="both",expand=True)
         ttk.Label(f,text=slot.name,style="Title.TLabel").pack(anchor="w")
         ips=ip_addresses();ip=tk.StringVar(value=ips[0]);ttk.Label(f,text="Endereço da rede local").pack(anchor="w")
         cb=ttk.Combobox(f,textvariable=ip,values=ips,state="readonly");cb.pack(fill="x")

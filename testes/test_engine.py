@@ -43,7 +43,7 @@ class TestEngine(unittest.TestCase):
             async with ClientSession() as s:
                 url=f"http://127.0.0.1:{h.http_port}"
                 async with s.get(url) as r:
-                    self.assertEqual(r.status,200);self.assertIn("SmartMonitor",await r.text())
+                    self.assertEqual(r.status,200);self.assertIn("StageReturn",await r.text())
                 with self.assertRaises(WSServerHandshakeError):
                     await s.ws_connect(url+"/ws?pin=bad")
                 async with s.ws_connect(url+f"/ws?pin={h.pin}&name=Cell") as ws:

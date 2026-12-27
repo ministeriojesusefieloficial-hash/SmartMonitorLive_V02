@@ -24,3 +24,6 @@ Faders estilo mesa: PC (fader.py, escala em dB), navegador (três faixas vertica
 
 ## V0.9
 Login por canal (criado no PC, senha com hash). Teste: usuários 1 a 6, senha 1234 (trocar). APK: tela de login, um fader vertical longo, lembra o acesso. Login trafega em HTTP na rede local, sem criptografia. APK e telas não testados.
+
+## V1.0
+Cortes: APK com buffer adaptativo (40 a 200 ms) e servidor reenviando o pacote anterior. Identidade StageReturn (logo, ícone, cores, nomes). Sem teste em Windows/Android. Pendente do documento: barra superior e inferior, medidores LED, mute/master geral, tema claro, painel de configurações do app.

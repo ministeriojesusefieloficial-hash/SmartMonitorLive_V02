@@ -23,9 +23,11 @@ final class Receiver implements AutoCloseable {
     private volatile long rtt=-1;
     private Thread network,playback;
     private long expected=-1;
-    private int excess;
+    private int excess,extra;
+    private long stableSince;
+    private int effective(){return Math.min(200,bufferMs+extra);}
     Receiver(String host,String pin,String name,Listener listener){this.host=host;this.pin=pin;this.name=name.replace("|"," ").replace("\n"," ");this.listener=listener;}
-    void setBuffer(int ms){bufferMs=Math.max(4,Math.min(80,ms));}
+    void setBuffer(int ms){bufferMs=Math.max(4,Math.min(200,ms));}
     void setVolume(float gain){volume=Math.max(0,Math.min(1,gain));AudioTrack t=track;if(t!=null)try{t.setVolume(volume);}catch(Exception ignored){}}
     void start(){running=true;network=new Thread(this::networkLoop,"SML-Network");playback=new Thread(this::playLoop,"SML-Playback");network.start();playback.start();}
     private int queuedMs(){synchronized(queue){int bytes=0;for(Packet p:queue.values())bytes+=p.pcm.length;return bytes/192;}}
@@ -43,11 +45,11 @@ final class Receiver implements AutoCloseable {
                     DatagramPacket d=new DatagramPacket(buf,buf.length);s.receive(d);
                     if(d.getLength()==2&&d.getData()[0]=='O'&&d.getData()[1]=='K'){rtt=SystemClock.elapsedRealtime()-hello;continue;}
                     Packet p=Packet.decode(d.getData(),d.getLength());if(p==null)continue;
-                    lastPacket=SystemClock.elapsedRealtime();received++;
+                    lastPacket=SystemClock.elapsedRealtime();
                     synchronized(queue){
                         if(expected>=0&&p.seq<expected)continue;
-                        queue.putIfAbsent(p.seq,p);
-                        int max=bufferMs/5+24;
+                        if(queue.putIfAbsent(p.seq,p)==null)received++;
+                        int max=effective()/5+24;
                         while(queue.size()>max){queue.pollFirstEntry();cuts++;}
                         queue.notifyAll();
                     }
@@ -67,14 +69,16 @@ final class Receiver implements AutoCloseable {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
             if(t.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException("AudioTrack não inicializado");
             track=t;t.setVolume(volume);
-            int desired=Math.max(192,Math.min(t.getBufferCapacityInFrames(),480));
+            int desired=Math.max(192,Math.min(t.getBufferCapacityInFrames(),720));
             t.setBufferSizeInFrames(desired);
             byte[] silence=new byte[240*4]; long report=0; boolean primed=false;
             t.play();
             while(running){
                 byte[] out=silence;
                 synchronized(queue){
-                    int target=Math.max(2,bufferMs/5);
+                    long t0=SystemClock.elapsedRealtime();
+                    if(t0-stableSince>10000){extra=Math.max(0,extra-10);stableSince=t0;}
+                    int target=Math.max(2,effective()/5);
                     // Reseta após perda prolongada; não toca áudio antigo acumulado.
                     if(lastPacket==0||SystemClock.elapsedRealtime()-lastPacket>350){
                         queue.clear();expected=-1;primed=false;
@@ -93,7 +97,7 @@ final class Receiver implements AutoCloseable {
                         else{
                             if(!queue.isEmpty()&&queue.firstKey()>expected){
                                 cuts++;expected++;if(queue.firstKey()-expected>5){primed=false;expected=-1;}
-                            }else{cuts++;primed=false;expected=-1;}
+                            }else{cuts++;primed=false;expected=-1;extra=Math.min(160,extra+20);stableSince=t0;}
                         }
                     }
                 }
@@ -104,7 +108,7 @@ final class Receiver implements AutoCloseable {
                     if(n==0){SystemClock.sleep(1);continue;}off+=n;
                 }
                 long now=SystemClock.elapsedRealtime();
-                if(now-report>400){report=now;listener.status(lastPacket!=0&&now-lastPacket<350?"Recebendo • "+(rtt<0?"RTT pendente":((rtt<=6?"rede ótima":rtt<=18?"rede boa":rtt<=35?"rede instável":"rede ruim")+" • "+rtt+" ms RTT")):"Aguardando áudio / confira PIN",queuedMs(),cuts,received,t.getBufferSizeInFrames()*1000/48000);}
+                if(now-report>400){report=now;listener.status(lastPacket!=0&&now-lastPacket<350?"Recebendo • "+(rtt<0?"RTT pendente":((rtt<=6?"rede ótima":rtt<=18?"rede boa":rtt<=35?"rede instável":"rede ruim")+" • "+rtt+" ms RTT")):"Aguardando áudio / confira PIN",queuedMs(),cuts,received,effective());}
             }
         }catch(Exception e){if(running){running=false;listener.status("Falha de áudio: "+e.getMessage(),0,cuts,received,0);}}
         finally{track=null;if(t!=null){try{t.pause();t.flush();t.stop();}catch(Exception ignored){}t.release();}DatagramSocket s=socket;if(s!=null)s.close();}

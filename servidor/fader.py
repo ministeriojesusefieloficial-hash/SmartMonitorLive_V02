@@ -4,8 +4,8 @@ import tkinter as tk
 
 class Fader(tk.Canvas):
     H,TOP,BOT=200,24,182
-    def __init__(self,parent,value=0,title="",color="#50ddc2",command=None):
-        super().__init__(parent,width=46,height=self.H,bg="#1b2836",highlightthickness=0,cursor="sb_v_double_arrow")
+    def __init__(self,parent,value=0,title="",color="#00c8f0",command=None):
+        super().__init__(parent,width=46,height=self.H,bg="#151c24",highlightthickness=0,cursor="sb_v_double_arrow")
         self.value,self.title,self.color,self.command=int(value),title,color,command
         for ev in ("<Button-1>","<B1-Motion>"):self.bind(ev,self._drag)
         self.bind("<Configure>",lambda e:self.draw())

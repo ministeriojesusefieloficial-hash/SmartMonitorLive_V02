@@ -49,7 +49,7 @@ class Hub:
     def __init__(self, host="0.0.0.0", udp_port=UDP_PORT, http_port=HTTP_PORT,slots=None):
         self.host=host; self.udp_port=udp_port; self.http_port=http_port
         self.pin=f"{secrets.randbelow(1000000):06d}"
-        self.users_path=None; self.fails={}
+        self.users_path=None; self.previous={}; self.fails={}
         self.slots=slots; self.clients={}; self.lock=threading.RLock()
         self.audio=queue.Queue(32); self.stop_event=threading.Event()
         self.seq=0; self.drops=0; self.capture_flags=0
@@ -166,7 +166,11 @@ class Hub:
                         cache[k]=encode(seq,samples)
                     packet=cache[k]
                     if p.kind=="UDP":
-                        try: self.sock.sendto(packet,key); p.packets+=1
+                        try:
+                            self.sock.sendto(packet,key); p.packets+=1
+                            # Reenvia o pacote anterior: recupera perdas isoladas no Wi-Fi.
+                            old=self.previous.get(key); self.previous[key]=packet
+                            if old: self.sock.sendto(old,key)
                         except OSError: p.lost+=1
                     elif self.loop:
                         try: self.loop.call_soon_threadsafe(self._web_queue,p,packet)
