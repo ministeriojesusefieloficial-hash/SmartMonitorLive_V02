@@ -42,3 +42,6 @@ APK: reconecta ao voltar para o app; menu "Ajustes de conexão" (buffer 20/40/80
 
 ## V1.5
 Diagnóstico: botão "Gravar 20 s" no PC (som capturado) e no APK (som entregue à saída), em WAV nos Downloads. Sem teste em aparelhos; Java não compilado aqui.
+
+## V1.6
+PC: entrada "Som do computador (captura direta)" via WASAPI loopback (PyAudioWPatch), para evitar a Mixagem estéreo. Exige saída do Windows em 48000 Hz. Não testada em Windows.

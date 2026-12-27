@@ -1,6 +1,7 @@
 import os
 os.environ.setdefault("SD_ENABLE_ASIO","1")
 import numpy as np
+import sys
 import wave
 from pathlib import Path
 import tkinter as tk
@@ -8,6 +9,7 @@ from tkinter import ttk,messagebox,simpledialog
 import socket, threading, time, math, array
 import sounddevice as sd
 from fader import Fader
+from loopback import Loopback,NAME as DIRETO
 from marca import LOGO,ICONE
 from engine import Hub,RATE,ROUTES
 from mixer import new_slots,load_scenes,save_scenes,grade_rtt,apply_pairing,load_users,set_user,FREQ
@@ -109,7 +111,7 @@ class App:
         if self.scene.get() not in self.scenes:messagebox.showinfo("Cena","Salve a cena com o novo nome primeiro.");return
         self.slots=apply_pairing(new_slots(self.scenes[self.scene.get()]));self.draw_channels()
     def channels(self):
-        if self.mono.get():return 1
+        if self.mono.get() or self.dev.get()==DIRETO:return 1
         try:return min(2,sd.query_devices(self.devices[self.dev.get()])["max_input_channels"])
         except Exception:return 1
     def layout(self):
@@ -204,6 +206,9 @@ class App:
             if self.devices: self.dev.current(0)
             self.layout()
         except Exception as e: messagebox.showerror("Áudio",str(e))
+        if sys.platform=="win32":
+            self.devices={DIRETO:-1,**self.devices}
+            self.dev["values"]=list(self.devices);self.dev.current(0);self.layout()
     def start(self,demo):
         if self.hub:return
         try:
@@ -215,9 +220,10 @@ class App:
                 threading.Thread(target=self.demo,args=(self.tone_stop,self.hub),daemon=True).start()
             else:
                 idx=self.devices[self.dev.get()]; ch=self.channels()
-                d=sd.query_devices(idx); api=sd.query_hostapis(d["hostapi"])["name"]
+                direct=self.dev.get()==DIRETO
+                d={"max_input_channels":2,"hostapi":None} if direct else sd.query_devices(idx); api="WASAPI direto" if direct else sd.query_hostapis(d["hostapi"])["name"]
                 if d["max_input_channels"]<ch: raise ValueError("A entrada não tem dois canais; use modo mono.")
-                extras=sd.WasapiSettings(exclusive=True) if self.excl.get() and "WASAPI" in api else None
+                extras=sd.WasapiSettings(exclusive=True) if self.excl.get() and "WASAPI" in api and not direct else None
                 hub=self.hub
                 def callback(indata,frames,time_info,status):
                     if status: hub.capture_flags+=1
@@ -226,7 +232,8 @@ class App:
                     rec=self.rec
                     if rec is not None: rec[1].append(bytes(indata))
                     hub.submit(indata,ch)
-                self.stream=sd.RawInputStream(device=idx,channels=ch,samplerate=RATE,dtype="int16",blocksize=int(self.buf.get()),latency="low",extra_settings=extras,callback=callback)
+                if direct: self.stream=Loopback(callback); ch=self.stream.channels
+                else: self.stream=sd.RawInputStream(device=idx,channels=ch,samplerate=RATE,dtype="int16",blocksize=int(self.buf.get()),latency="low",extra_settings=extras,callback=callback)
                 self.stream.start()
             ips=ip_addresses(); self.info.configure(text="  |  ".join([f"http://{ip}:8765" for ip in ips])+"   •   Escolha um retorno para parear")
             if demo:self.diag.configure(text="Sinal artificial • sem driver de captura")
